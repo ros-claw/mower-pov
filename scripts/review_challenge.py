@@ -19,7 +19,9 @@ _STATUS = re.compile(r"(\d+\.\d+)\s+[AM]-[AV]:\s*([+-]?\d+\.\d+)\s+fd=\s*(\d+)")
 def _play(video, expected_sha, seconds, log):
     if hash_file(video) != expected_sha:
         raise ValueError(f"unverified playback input {video}")
-    command = ["xvfb-run", "-a", "ffplay", "-autoexit", "-stats", "-sync", "audio",
+    # The SDL dummy device's sample clock advances faster than wall time.
+    # Use the player's external clock to verify 1× pacing on a virtual sink.
+    command = ["xvfb-run", "-a", "ffplay", "-autoexit", "-stats", "-sync", "ext",
                "-noframedrop", str(video)]
     started = monotonic()
     with log.open("wb") as stream:
@@ -31,11 +33,13 @@ def _play(video, expected_sha, seconds, log):
     measured = [abs(delta) for clock, delta, _ in matches if clock >= .25]
     if not matches or matches[-1][0] < seconds-.25 or elapsed < seconds-.25 or max(
             row[2] for row in matches) != 0:
-        raise ValueError(f"playback did not reach the expected clock without drops for {video}")
+        last_clock = matches[-1][0] if matches else None
+        drops = max((row[2] for row in matches), default=None)
+        raise ValueError(f"playback clock {last_clock}, wall {elapsed:.3f}s, drops {drops} for {video}")
     return {"source":video.name, "sha256":expected_sha, "expected_duration_s":seconds,
             "wall_s":elapsed, "final_clock_s":matches[-1][0], "drop_frames":0,
             "median_absolute_player_av_delta_s":statistics.median(measured),
-            "log_sha256":hash_file(log), "virtual_video":True, "virtual_audio":True}
+            "log_sha256":hash_file(log), "clock_source":"external", "virtual_video":True, "virtual_audio":True}
 
 
 def review(root):
