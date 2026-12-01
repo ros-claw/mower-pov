@@ -128,6 +128,10 @@ def package(root, scratch, notes, test_log, source_commit):
                         "consecutive_presentation_timestamps":presentation,
                         "human_continuous_view":"pending","human_audition":"pending"})
     archive["verification/review.json"] = review
+    source_snapshot = root/"mower-pov-source.zip"
+    subprocess.run(["git", "archive", "--format=zip", "--prefix=mower-pov/",
+                    "--output", str(source_snapshot), source_commit], check=True)
+    archive[source_snapshot.name] = source_snapshot
     manifest = root/"delivery-manifest.json"
     digests = {name:hash_file(path) for name,path in sorted(archive.items())}
     write_json(manifest, {"source_commit":source_commit,"episode_state_id":episode.state_id,
@@ -142,7 +146,7 @@ def package(root, scratch, notes, test_log, source_commit):
     try:
         with ZipFile(temporary,"w",compression=ZIP_DEFLATED,compresslevel=4) as bundle:
             for name,path in sorted(archive.items()):
-                compress = ZIP_STORED if path.suffix in {".mp4",".npz",".png",".jpg"} else ZIP_DEFLATED
+                compress = ZIP_STORED if path.suffix in {".mp4",".npz",".png",".jpg",".zip"} else ZIP_DEFLATED
                 bundle.write(path,name,compress_type=compress)
             bundle.writestr("SHA256SUMS","".join(f"{value}  {key}\n" for key,value in sorted(digests.items())))
         with ZipFile(temporary) as bundle:
