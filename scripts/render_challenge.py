@@ -41,6 +41,23 @@ def _artifact(file, output):
     return {"file": str(file.relative_to(output)), "sha256": hash_file(file)}
 
 
+def verified_frames(directory, frame_indices):
+    """Bind the picture bytes at assembly time to the renderer's frame ledger."""
+    ledger = {}
+    with (directory/"frames.jsonl").open(encoding="utf-8") as stream:
+        for line in stream:
+            record = json.loads(line)
+            if "frame" in record:
+                ledger[record["frame"]] = record["files"]
+    indices = tuple(frame_indices)
+    sources = frame_sources([directory], indices)
+    for frame, path in zip(indices, sources, strict=True):
+        expected = ledger.get(frame, {}).get(path.name)
+        if expected is None or hash_file(path) != expected:
+            raise ValueError(f"damaged or unregistered source frame {path}")
+    return sources
+
+
 def _build_media(output, images, frames, fps, dimensions, wav, video):
     with TemporaryDirectory(prefix=".encode-", dir=output) as folder:
         silent = Path(folder) / "silent.mp4"

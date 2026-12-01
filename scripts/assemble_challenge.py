@@ -13,8 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from mower_pov.cases.edit_manifest import FPS, ClipSpec, EpisodeMedia, edit_jump_label, validate_edit
 from mower_pov.cases.evidence import hash_file, load_episode, write_json
-from mower_pov.rendering.preview import frame_sources
-from render_challenge import _build_media
+from render_challenge import _build_media, verified_frames
 
 
 _TITLES = {
@@ -31,12 +30,16 @@ _TITLES = {
 }
 
 
-def _episodes(root):
+def source_run(root, case_id, combined_run):
+    return combined_run if combined_run is not None and case_id == "H08-coverage-recovery" else root
+
+
+def _episodes(root, combined_run=None):
     request = json.loads((root / "request.json").read_text())
     records = {}
     for item in request["cases"]:
         case_id = item["id"]
-        spec, trace, verdict = load_episode(root, case_id)
+        spec, trace, verdict = load_episode(source_run(root, case_id, combined_run), case_id)
         if trace.trajectory is None:
             raise ValueError(f"{case_id} lacks a recorded trajectory")
         media = EpisodeMedia(case_id, trace.state_id, trace.config.frame_count, verdict["outcome"])
@@ -50,8 +53,8 @@ def _recorded_time(root, case, name):
     return int(round(item["start_s"] * FPS))
 
 
-def make_edit(root, output):
-    records = _episodes(root)
+def make_edit(root, output, combined_run=None):
+    records = _episodes(root, combined_run)
     primary = {case_id[:3]: case_id for case_id in records if case_id != "H05-gap-rejection"}
     timeline = []
     cursor = 0
@@ -82,8 +85,10 @@ def make_edit(root, output):
     h05 = primary["H05"]
     add("H05", h05, _recorded_time(root, h05, "gap-traverse") + 102, 240)
     h05_reject = "H05-gap-rejection"
+    reject_stage = json.loads((root/"episodes"/h05_reject/"hero-stage.json").read_text())
+    gap = reject_stage["gap_certificate"]["opening_m"]
     add("H05", h05_reject, records[h05_reject][0].frame_count - 120, 120,
-        label="Separate variant · gap 0.48 m")
+        label=f"Separate variant · gap {gap:.2f} m")
     h06, h07, h08 = primary["H06"], primary["H07"], primary["H08"]
     add("H06", h06, 13, 480)
     add("H07", h07, 37, 360)
@@ -105,7 +110,9 @@ def make_edit(root, output):
     write_json(output, {
         "version": 1, "fps": check.fps, "frame_count": check.frame_count,
         "request_sha256": hash_file(root/"request.json"),
-        "episodes": {key: {**asdict(row[0]), "manifest_sha256": hash_file(root/"episodes"/key/"manifest.json")}
+        "combined_request_sha256": (None if combined_run is None else hash_file(combined_run/"request.json")),
+        "episodes": {key: {**asdict(row[0]), "manifest_sha256": hash_file(
+            source_run(root, key, combined_run)/"episodes"/key/"manifest.json")}
                      for key, row in records.items()},
         "clips": [asdict(clip) for clip in check.clips],
     })
@@ -130,7 +137,7 @@ def _captions(clips, records, output, *, debug=False, language=0):
         if clip.section in {"H06", "H07"}:
             extra = ("Current geometry input" if language == 0 else "控制输入为当前几何观测")
         if clip.section == "H05" and verdict["outcome"] == "SAFE_REJECTION" and language:
-            extra = "独立变体 · 通道净宽 0.48 米"
+            extra = f"独立变体 · 通道净宽 {clip.label.split()[-2]} 米"
         if debug and verdict["metrics"] is not None:
             metrics = verdict["metrics"]
             extra += f" / {spec.id} · ROI {metrics['target_fraction_cut']:.1%} · {verdict['outcome']}"
@@ -171,15 +178,19 @@ def _ready_window(directory, clip):
     return info
 
 
-def assemble(root, edit, rend, measurement, output):
+def assemble(root, edit, rend, measurement, output, combined_run=None):
     data = json.loads(edit.read_text())
     if data["request_sha256"] != hash_file(root/"request.json"):
         raise ValueError("edit request no longer matches sealed episode run")
-    records = _episodes(root)
+    expected_combined = None if combined_run is None else hash_file(combined_run/"request.json")
+    if data.get("combined_request_sha256") != expected_combined:
+        raise ValueError("edit does not match the selected H08 source run")
+    records = _episodes(root, combined_run)
     for key, values in records.items():
         expected = data["episodes"][key]
         if (asdict(values[0]) != {k: expected[k] for k in asdict(values[0])} or
-                expected["manifest_sha256"] != hash_file(root/"episodes"/key/"manifest.json")):
+                expected["manifest_sha256"] != hash_file(
+                    source_run(root, key, combined_run)/"episodes"/key/"manifest.json")):
             raise ValueError(f"episode identity changed for {key}")
     plan = validate_edit([ClipSpec(**row) for row in data["clips"]], {key: row[0] for key,row in records.items()})
     output.mkdir(parents=True, exist_ok=True)
@@ -194,11 +205,15 @@ def assemble(root, edit, rend, measurement, output):
                 frame_count = clip.timeline_stop-clip.timeline_first
                 if clip.view == "verification":
                     geometry = measurement/clip.case_id/"geometry.png"
-                    figure_state = json.loads((geometry.parent/"phases.json").read_text())
-                    if figure_state["state_id"] != clip.state_id:
+                    phases_path = geometry.parent/"phases.json"
+                    figure_state = json.loads(phases_path.read_text())
+                    metrics = records[clip.case_id][3]["metrics"]
+                    if (figure_state["state_id"] != clip.state_id or
+                            figure_state["geometry_sha256"] != hash_file(geometry) or
+                            any(figure_state[field] != metrics[field] for field in ("target_id", "reference_id"))):
                         raise ValueError("coverage figure does not match the final H08 state")
                     source = output/"verification.png"
-                    _verification(geometry, records[clip.case_id][3]["metrics"], dimensions, source)
+                    _verification(geometry, metrics, dimensions, source)
                     frames = [source] * frame_count
                     pcm = b"\x00" * (frame_count * 1600 * 4)
                 else:
@@ -208,7 +223,7 @@ def assemble(root, edit, rend, measurement, output):
                     if dimensions is not None and size != dimensions:
                         raise ValueError("mixed render resolutions in film")
                     dimensions = size
-                    frames = frame_sources([item/"frames"], range(clip.source_first, clip.source_stop))
+                    frames = verified_frames(item/"frames", range(clip.source_first, clip.source_stop))
                     with wave.open(str(item/info["timeline_wav"]["file"]), "rb") as source:
                         source.setpos(clip.source_first * 1600)
                         pcm = source.readframes(frame_count*1600)
@@ -228,6 +243,8 @@ def assemble(root, edit, rend, measurement, output):
     write_json(output/"film-manifest.json", {"film_sha256": hash_file(main), "frame_count": plan.frame_count,
                "fps": plan.fps, "width": dimensions[0], "height": dimensions[1], "media": media,
                "edit_sha256":hash_file(edit), "onboard_windows":picked,
+               "verification_source_figure_sha256": figure_state["geometry_sha256"],
+               "verification_source_phase_sha256": hash_file(phases_path),
                "verification_image_sha256": hash_file(output/"verification.png")})
     return main
 
@@ -240,12 +257,13 @@ def main():
     cli.add_argument("--windows", type=Path)
     cli.add_argument("--measurement", type=Path)
     cli.add_argument("--output", type=Path)
+    cli.add_argument("--combined-run", type=Path, help="Optional independently sealed H08 run")
     args = cli.parse_args()
     if args.mode == "plan":
-        make_edit(args.run, args.edit)
+        make_edit(args.run, args.edit, args.combined_run)
         print(args.edit)
     elif args.windows and args.measurement and args.output:
-        print(assemble(args.run, args.edit, args.windows, args.measurement, args.output))
+        print(assemble(args.run, args.edit, args.windows, args.measurement, args.output, args.combined_run))
     else:
         cli.error("assemble needs --windows, --measurement and --output")
 

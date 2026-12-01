@@ -12,7 +12,7 @@ from matplotlib.patches import Patch, Polygon
 import numpy as np
 
 from mower_pov.cases.coverage_v2 import convergence_report, swept_target_mask
-from mower_pov.cases.evidence import load_episode, write_json
+from mower_pov.cases.evidence import hash_file, load_episode, write_json
 from mower_pov.cases.hero import _truncate, hero_reference
 from mower_pov.cases.reachability import build_reference
 from mower_pov.cases.regions import region_mask, resolve_regions
@@ -117,6 +117,7 @@ def measure(run, identifier, output):
     fig.tight_layout(rect=(0,.10,1,.9))
     fig.savefig(output/"geometry.png", dpi=170, bbox_inches="tight")
     plt.close(fig)
+    phase_evidence["geometry_sha256"] = hash_file(output/"geometry.png")
     convergence = convergence_report(spec, trajectory, regions, witnesses)
     write_json(output/"convergence.json", convergence)
     write_json(output/"phases.json", phase_evidence)

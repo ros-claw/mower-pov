@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 
 from mower_pov.cases.evidence import hash_file, load_episode, write_json
 from mower_pov.rendering.blender_scene import PRESETS
-from render_challenge import _build_media
+from render_challenge import _build_media, verified_frames
 
 
 def _render_jobs(run, output, blender, devices, preset, tasks, shutter_ms):
@@ -51,13 +51,18 @@ def _render_jobs(run, output, blender, devices, preset, tasks, shutter_ms):
 
 def render_edit(run, edit, output, blender, devices, preset, shutter_ms, indices=None):
     data = json.loads(edit.read_text())
-    if data["request_sha256"] != hash_file(run/"request.json"):
+    request = hash_file(run/"request.json")
+    if request not in {data["request_sha256"], data.get("combined_request_sha256")}:
         raise ValueError("edit differs from the episode request")
     tasks = [(f"{index:02d}", row["case_id"], row["source_first"], row["source_stop"])
              for index, row in enumerate(data["clips"])
              if row["view"] == "onboard" and (indices is None or index in indices)]
     if not tasks:
         raise ValueError("no selected onboard clips")
+    if data.get("combined_request_sha256") is not None:
+        combined = request == data["combined_request_sha256"]
+        if any((identifier == "H08-coverage-recovery") != combined for _, identifier, _, _ in tasks):
+            raise ValueError("selected clips do not all come from the supplied source run")
     _render_jobs(run, output, blender, devices, preset, tasks, shutter_ms)
 
 
@@ -76,7 +81,8 @@ def render_full(run, identifier, output, blender, devices, preset, shutter_ms):
             report = json.loads((shard/"window.json").read_text())
             if report["state_id"] != trace.state_id or hash_file(shard/"timeline.wav") != hash_file(wav):
                 raise ValueError("full replay shards differ in state or source audio")
-            for path in (shard/"frames").glob("frame-*.png"):
+            indices = range(report["absolute_first_frame"], report["absolute_stop_frame_exclusive"])
+            for path in verified_frames(shard/"frames", indices):
                 (frames/path.name).symlink_to(path.resolve())
         media = _build_media(output, frames, tuple(range(stop)), fps, PRESETS[preset][:2],
                              wav, output/f"{identifier}-full-episode.mp4")

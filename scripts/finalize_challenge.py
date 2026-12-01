@@ -10,7 +10,7 @@ import numpy as np
 
 from mower_pov.cases.edit_manifest import CHAPTER_FRAMES, FPS, ClipSpec, EpisodeMedia, validate_edit
 from mower_pov.cases.evidence import hash_file, load_episode, write_json
-from assemble_challenge import _TITLES
+from assemble_challenge import _TITLES, source_run
 
 
 def _clock(frame):
@@ -27,7 +27,7 @@ def _dialogue(first, stop, style, text):
 
 _MODE_ZH = {
     "BRAKE": "制动 · 已发出关刀指令",
-    "WAIT": "等待 · 保护区仍受占用",
+    "WAIT": "等待 · 尚未确认安全通行",
     "CLEAR_CONFIRM": "持续清空确认",
     "RESUME": "恢复未完成作业",
 }
@@ -67,7 +67,7 @@ def _ass(clips, traces, output, size, *, debug=False):
         if clip.section == "intro":
             content.append(_dialogue(first, stop, "Jump", "模拟场景 · 固定机载相机"))
         if clip.label:
-            label = ("独立变体 · 通道净宽 0.48 米" if clip.label.startswith("Separate variant")
+            label = (f"独立变体 · 通道净宽 {clip.label.split()[-2]} 米" if clip.label.startswith("Separate variant")
                      else f"任务摘录 · {clip.label}")
             content.append(_dialogue(first, min(stop, first+90), "Jump", label))
         if clip.view != "onboard":
@@ -102,16 +102,25 @@ def _probe(video, frames, dimensions):
         "ffprobe", "-v", "error", "-count_frames", "-show_streams", "-of", "json", str(video),
     ], text=True)
     picture, sound = json.loads(output)["streams"]
-    if (int(picture["nb_read_frames"]) != frames or picture["avg_frame_rate"] != "30/1"
+    if (picture["codec_type"] != "video" or sound["codec_type"] != "audio"
+            or abs(float(picture["start_time"])) > 1e-6 or abs(float(sound["start_time"])) > 1e-6
+            or int(picture["nb_read_frames"]) != frames or picture["avg_frame_rate"] != "30/1"
             or (picture["width"], picture["height"]) != dimensions
             or int(sound["sample_rate"]) != 48000 or sound["channels"] != 2
             or abs(float(sound["duration"]) - frames/FPS) > 1/FPS):
         raise ValueError(f"{video} differs from its registered frame or audio window")
+    decoded = subprocess.check_output([
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-i", str(video), "-map", "0:v:0",
+        "-map", "0:a:0", "-c:v", "rawvideo", "-threads:v", "1", "-c:a", "pcm_s16le",
+        "-f", "streamhash", "-hash", "SHA256", "-",
+    ], text=True).splitlines()
+    if len(decoded) != 2:
+        raise ValueError(f"{video} did not decode both requested streams")
     return {"file":video.name, "sha256":hash_file(video), "frames":frames, "seconds":frames/FPS,
-            "width":dimensions[0], "height":dimensions[1]}
+            "width":dimensions[0], "height":dimensions[1], "decoded_streams":decoded}
 
 
-def finalize(run, edit, folder):
+def finalize(run, edit, folder, combined_run=None):
     data = json.loads(edit.read_text())
     checks = json.loads((folder/"film-manifest.json").read_text())
     clean = folder/"corner-case-challenge-v1.mp4"
@@ -119,9 +128,10 @@ def finalize(run, edit, folder):
         raise ValueError("unmatched clean master or edit")
     records, traces = {}, {}
     for key, episode in data["episodes"].items():
-        if hash_file(run/"episodes"/key/"manifest.json") != episode["manifest_sha256"]:
+        stage = source_run(run, key, combined_run)
+        if hash_file(stage/"episodes"/key/"manifest.json") != episode["manifest_sha256"]:
             raise ValueError("episode manifest differs from the edit")
-        _, trace, verdict = load_episode(run, key)
+        _, trace, verdict = load_episode(stage, key)
         records[key] = EpisodeMedia(key, trace.state_id, trace.config.frame_count, verdict["outcome"])
         traces[key] = trace
     clips = tuple(ClipSpec(**value) for value in data["clips"])
@@ -164,8 +174,9 @@ def main():
     parser.add_argument("run", type=Path)
     parser.add_argument("edit", type=Path)
     parser.add_argument("film", type=Path)
+    parser.add_argument("--combined-run", type=Path)
     args = parser.parse_args()
-    print(json.dumps(finalize(args.run,args.edit,args.film), ensure_ascii=False, indent=2))
+    print(json.dumps(finalize(args.run,args.edit,args.film,args.combined_run), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
