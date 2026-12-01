@@ -321,7 +321,8 @@ def add_case_commands(commands):
 def case_command(args):
     if args.cases_command == "validate":
         cases = validate_suite(load_suite(args.suite))
-        print(f"{len(cases)} valid static scenarios")
+        label = "static scenarios" if all(case.version == 1 for case in cases) else "scenarios"
+        print(f"{len(cases)} valid {label}")
         return 0
     if args.cases_command == "render":
         from .render_failure import render_episode_window

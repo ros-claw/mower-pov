@@ -150,3 +150,13 @@ def grass_mask(regions: RegionSet, points) -> np.ndarray:
 def target_mask(regions: RegionSet, points) -> np.ndarray:
     """Fixed nominal target on genuine grass, independent of the robot or route."""
     return grass_mask(regions, points) & region_mask(regions, points, "target")
+
+
+def exterior_landmark(spec: HeroSpec) -> RegionShape:
+    solids = tuple(region for region in spec.regions if region.kind == "solid")
+    focal = next((region for region in solids if region.id == "raised-bed"), None)
+    if focal is not None:
+        return focal
+    if len(solids) != 1:
+        raise ValueError("an outside-turn scene needs a designated raised-bed or a single solid")
+    return solids[0]

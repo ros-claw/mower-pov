@@ -1,15 +1,22 @@
 """Coverage lanes and shared obstacle-aware connectors for the H08 comparison."""
 
 from dataclasses import asdict
+from functools import cache
 from heapq import heappop, heappush
 from itertools import pairwise
-from math import dist, hypot
+from math import atan2, ceil, copysign, cos, dist, hypot, pi, sin
 
 import numpy as np
 
+from ..controller import SPIN_DOWN_S, SPIN_UP_S
 from ..policies.edge_coverage import NoHeroPlan, TaskPlan
-from .hero_motion import RouteBuilder, map_motion, primitive_trace
+from .contracts_v2 import WORLD_HZ
+from .hero_motion import RouteBuilder, Segment, _segment_motion, map_motion, primitive_trace
 from .resolve import canonical_digest
+
+
+_SHARED_OPENING_LANES = 5
+_MAX_EXACT_SUFFIX_LANES = 8
 
 
 def _bounds(spec, kind):
@@ -100,38 +107,141 @@ def _drive(spec):
     return x0 + pad, y0 + pad, x1 - pad, y1 - pad
 
 
+def _append_lane(route, index, connector, stop):
+    for point in connector:
+        route.go(*point, .26, False, f"transfer-{index + 1:02d}")
+    route.go(*stop, .29, True, f"lane-{index + 1:02d}")
+
+
+def _headland_turn(pose, entry, stop, boxes, drive):
+    x, y, yaw = pose
+    dy = entry[1] - y
+    forward = copysign(1., cos(yaw))
+    if (abs(sin(yaw)) > 1e-9 or abs(entry[0] - x) > 1e-9 or abs(dy) < 1e-9
+            or (stop[0] - entry[0]) * forward >= 0.):
+        return None
+    radius = abs(dy) / 2
+    left, right = sorted((x, x + forward * radius))
+    bottom, top = sorted((y, entry[1]))
+    xmin, ymin, xmax, ymax = drive
+    if (not (xmin <= left and right <= xmax and ymin <= bottom and top <= ymax)
+            or any(left < c and a < right and bottom < d and b < top for a, b, c, d in boxes)):
+        return None
+    return radius, copysign(pi, dy * forward)
+
+
+def _lane_options(pose, index, entry, stop, connect, boxes, drive):
+    try:
+        connector = connect(pose[:2], entry)
+    except NoHeroPlan:
+        return
+    line = RouteBuilder(pose)
+    _append_lane(line, index, connector, stop)
+    yield sum(dist(a, b) for a, b in pairwise((pose[:2], *connector))), line
+
+    # The entire forward semicircle lies in its bounding box, checked against
+    # the same chassis-expanded obstacles and inset ground as the point route.
+    if turn := _headland_turn(pose, entry, stop, boxes, drive):
+        radius, angle = turn
+        curve = RouteBuilder(pose)
+        curve.segments.append(Segment("arc", angle, .8, False, f"transfer-{index + 1:02d}", radius))
+        curve.x, curve.y = entry
+        curve.yaw += angle
+        _append_lane(curve, index, (), stop)
+        yield pi * radius, curve
+
+
+def _greedy_lanes(route, remaining, connect, boxes, drive, limit):
+    for _ in range(limit):
+        pose = route.x, route.y, route.yaw
+        choices = []
+        for index, endpoints in remaining.items():
+            for start, stop in (endpoints, endpoints[::-1]):
+                for length, step in _lane_options(pose, index, start, stop, connect, boxes, drive):
+                    choices.append((length, index, stop, step))
+        if not choices:
+            break
+        _, index, _, step = min(choices, key=lambda choice: choice[:3])
+        route.segments.extend(step.segments)
+        route.x, route.y, route.yaw = step.x, step.y, step.yaw
+        del remaining[index]
+
+
+def _lane_ticks(segments, robot, starts_with_blade):
+    """Count the same acceleration, pivot and blade-envelope ticks as the replay."""
+    elapsed = 0
+    active = starts_with_blade
+    for segment in segments:
+        if segment.blade_command != active:
+            active = segment.blade_command
+            elapsed += ceil((SPIN_UP_S if active else SPIN_DOWN_S) * WORLD_HZ)
+        xy, _, _, _ = _segment_motion((0., 0., 0.), segment, robot)
+        elapsed += len(xy) - 1
+    return elapsed
+
+
+def _shortest_suffix(route, remaining, connect, boxes, drive, robot):
+    """Find the minimum-duration path through the remaining directed lanes."""
+    directions = tuple((index, start, stop) for index, endpoints in remaining.items()
+                       for start, stop in (endpoints, endpoints[::-1]))
+    exits = [(*stop, atan2(stop[1] - start[1], stop[0] - start[0])) for _, start, stop in directions]
+    opening = len(exits)
+    exits.append((route.x, route.y, route.yaw))
+    links = {}
+    for source, pose in enumerate(exits):
+        starts_with_blade = bool(route.segments and route.segments[-1].blade_command) if source == opening else True
+        for target, (index, entry, exit_point) in enumerate(directions):
+            if source != opening and directions[source][0] == index:
+                continue
+            options = [(_lane_ticks(step.segments, robot, starts_with_blade), tuple(step.segments))
+                       for _, step in _lane_options(pose, index, entry, exit_point, connect, boxes, drive)]
+            if options:
+                links[source, target] = min(options, key=lambda option: option[0])
+
+    @cache
+    def best(source, mask):
+        if not mask:
+            return 0, ()
+        choices = []
+        for target, (index, _, _) in enumerate(directions):
+            bit = 1 << index
+            if mask & bit and (source, target) in links:
+                tail = best(target, mask ^ bit)
+                if tail is not None:
+                    choices.append((links[source, target][0] + tail[0], (target, *tail[1])))
+        return min(choices, default=None)
+
+    result = best(opening, sum(1 << index for index in remaining))
+    if result is None:
+        return None
+    segments = []
+    source = opening
+    for target in result[1]:
+        segments.extend(links[source, target][1])
+        source = target
+    return segments
+
+
 def _choose_route(spec, policy, candidates):
     boxes = _blocking_boxes(spec)
     drive = _drive(spec)
     route = RouteBuilder(spec.initial_pose)
     remaining = dict(enumerate(candidates))
-    completed = 0
-    while remaining:
-        origin = route.x, route.y
-        choices = []
-        for index, endpoints in remaining.items():
-            for start, stop in (endpoints, endpoints[::-1]):
-                try:
-                    connector = _connect(origin, start, boxes, drive)
-                except NoHeroPlan:
-                    continue
-                cost = sum(dist(a, b) for a, b in pairwise((origin, *connector)))
-                # A paired comparison holds routes and fits constant. The joint
-                # score also prices entry to a second lane before selecting one.
-                if policy == "joint" and len(remaining) > 1:
-                    lookahead = min(dist(stop, point) for k, pair in remaining.items()
-                                    if k != index for point in pair)
-                    cost += .85 * lookahead
-                choices.append((cost, index, stop, connector))
-        if not choices:
-            break
-        _, index, stop, connector = min(choices)
-        for point in connector:
-            route.go(*point, .26, False, f"transfer-{index + 1:02d}")
-        route.go(*stop, .29, True, f"lane-{index + 1:02d}")
-        completed += 1
-        del remaining[index]
-    return tuple(route.segments), completed
+
+    @cache
+    def connect(start, goal):
+        return _connect(start, goal, boxes, drive)
+
+    # Both policies replay the same opening around the gate-triggered actors.
+    opening_lanes = max(_SHARED_OPENING_LANES, len(candidates) - _MAX_EXACT_SUFFIX_LANES)
+    _greedy_lanes(route, remaining, connect, boxes, drive, opening_lanes)
+    if remaining and policy == "joint" and len(remaining) <= _MAX_EXACT_SUFFIX_LANES:
+        suffix = _shortest_suffix(route, remaining, connect, boxes, drive, spec.robot)
+        if suffix is not None:
+            route.segments.extend(suffix)
+            remaining.clear()
+    _greedy_lanes(route, remaining, connect, boxes, drive, len(remaining))
+    return tuple(route.segments), len(candidates) - len(remaining)
 
 
 def plan_combined(spec, policy="joint"):

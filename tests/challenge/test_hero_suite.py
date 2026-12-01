@@ -23,3 +23,12 @@ def test_regression_has_five_distinct_configs_per_chapter():
     assert len(cases) == len({case.id for case in cases}) == 40
     assert [sum(case.id.startswith(f"H{chapter:02d}-") for case in cases)
             for chapter in range(1, 9)] == [5] * 8
+
+
+def test_separate_toy_does_not_redefine_the_raised_bed_faces():
+    spec = load_hero_spec(SCENARIOS / "hero-regression-v1/H03-toy-by-corner.json")
+    episode = run_hero(spec)
+    assert episode.verdict.passed
+    assert episode.verdict.clearance.safe
+    assert episode.verdict.outside_before_turn_m2 > 0.
+    assert episode.verdict.outside_after_turn_m2 > 0.

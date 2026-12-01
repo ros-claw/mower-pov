@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass, fields, replace
 from hashlib import sha256
+from math import ceil
 
 import numpy as np
 
@@ -20,7 +21,7 @@ from .evaluation import Check, _motion_checks
 from .hero_motion import RouteBuilder, map_motion, primitive_trace
 from .legacy import EpisodeTrace
 from .reachability import WitnessClearanceError, build_reference
-from .regions import grass_mask, region_mask, resolve_regions
+from .regions import exterior_landmark, grass_mask, region_mask, resolve_regions
 from .resolve import canonical_digest, scenario_digest, source_digest
 
 
@@ -97,7 +98,7 @@ def _reference_motion(spec):
         route.go(x0 + .11, y0 - .17, .20, False, "reference-cross")
         route.go(route.x, y1 + .16, .17, True, "reference-patch")
     elif spec.task == "outside":
-        points = np.array([p for r in spec.regions if r.kind == "solid" for p in r.polygon_xy_m])
+        points = np.asarray(exterior_landmark(spec).polygon_xy_m)
         boundary_x = points[:, 0].min()
         route.go(boundary_x - .40, route.y, .19, True, "reference-south")
         route.go(boundary_x - .40, y1 + .11, .19, True, "reference-west")
@@ -244,6 +245,96 @@ def _actor_margin(spec, trajectory, story):
     lower = np.minimum(gap[:-1], gap[1:]) - .5 * change
     location = np.unravel_index(np.argmin(lower), lower.shape)
     return float(lower[location]), float(trajectory.time_s[location[0]])
+
+
+def _ball_entry_responses(spec, replay):
+    entries = tuple(event for event in replay.events if event.kind == "triggered")
+    registered = tuple(event.id for event in spec.events)
+    if tuple(event.event_id for event in entries) != registered:
+        return False
+    chronology = (*[event.time_s for event in entries], replay.motion.time_s[-1] + 1/240)
+    for event, stop in zip(entries, chronology[1:], strict=True):
+        during = (replay.motion.time_s >= event.time_s) & (replay.motion.time_s < stop)
+        # Each intrusion must be distinguishable in executed control and pose.
+        braking = during & (replay.mode == "BRAKE") & (replay.blocked_by == event.actor_id)
+        resumed = during & (replay.mode == "RESUME")
+        if not np.any(braking) or not np.any(resumed):
+            return False
+        as_of = np.flatnonzero(resumed)[0]
+        before_resume = during & (np.arange(len(during)) < as_of)
+        motion = replay.motion
+        stationary = (abs(motion.v_mps) < 1e-6) & (abs(motion.omega_radps) < 1e-6)
+        settled = stationary & ~motion.blade_command & (motion.rotor_fraction <= spec.rotor_stop_fraction)
+        if as_of < np.flatnonzero(braking)[0] or not np.any(settled & before_resume):
+            return False
+    return len(entries) >= 2
+
+
+def _event_ledger_agrees(spec, regions, replay):
+    actor_indices = {actor.id: index for index, actor in enumerate(spec.actors)}
+    if tuple(actor_indices) != replay.actor_ids or not np.isfinite(replay.actor_xy_m).all():
+        return False
+    gates = {region.id: region for region in regions.regions}
+    commands = {event.id: event for event in spec.events}
+    records = {}
+    last = -1.
+    for event in replay.events:
+        tick = round(event.time_s * 240)
+        command = commands.get(event.event_id)
+        if (command is None or event.actor_id != command.actor_id or
+                not last <= event.time_s <= replay.motion.time_s[-1] or
+                event.count < 1 or event.count > 1 and not command.repeat or
+                abs(replay.motion.time_s[tick] - event.time_s) > 1e-9):
+            return False
+        if not np.allclose(replay.actor_xy_m[tick, actor_indices[event.actor_id]], event.xy_m,
+                           rtol=0., atol=1e-8):
+            return False
+        record = records.setdefault((event.event_id, event.count), {})
+        if event.kind in record or event.kind not in {"triggered", "completed"}:
+            return False
+        record[event.kind] = tick
+        if event.kind == "triggered":
+            from .regions import polygon_mask
+
+            gate = gates[command.trigger_region_id]
+            if not polygon_mask(replay.motion.xy[tick], gate.polygon_xy_m):
+                return False
+        last = event.time_s
+    final_tick = len(replay.motion.time_s) - 1
+    for (event_id, _), record in records.items():
+        first = record.get("triggered")
+        if first is None:
+            return False
+        complete = first + sum(ceil(point.travel_s * 240) for point in commands[event_id].waypoints)
+        if complete <= final_tick and record.get("completed") != complete:
+            return False
+    if not all((name, 1) in records and "triggered" in records[(name, 1)] for name in commands):
+        return False
+    heading = spec.transform[2]
+    rotation = np.array([[np.cos(heading), -np.sin(heading)],
+                         [np.sin(heading), np.cos(heading)]])
+    translation = np.array(spec.transform[:2])
+    for actor in spec.actors:
+        expected = np.empty((final_tick + 1, 2))
+        position = rotation @ actor.initial_xy_m + translation
+        expected[:] = position
+        starts = sorted((row["triggered"], commands[event_id]) for (event_id, _), row in records.items()
+                        if commands[event_id].actor_id == actor.id)
+        for index, event in starts:
+            for waypoint in event.waypoints:
+                goal = rotation @ waypoint.xy_m + translation
+                ticks = ceil(waypoint.travel_s * 240)
+                count = min(ticks, final_tick - index)
+                expected[index:index+count+1] = position + (goal-position) * (
+                    np.arange(count+1)[:, None] / ticks)
+                if count < ticks:
+                    break
+                index += ticks
+                position = goal
+                expected[index:] = position
+        if not np.allclose(expected, replay.actor_xy_m[:, actor_indices[actor.id]], rtol=0., atol=1e-8):
+            return False
+    return True
 
 
 def run_hero(spec, combined_policy="joint"):
@@ -397,12 +488,13 @@ def run_hero(spec, combined_policy="joint"):
         parked = np.isin(replay.mode, ("WAIT", "CLEAR_CONFIRM", "SAFE_HOLD")) & (
             story.rotor_fraction <= spec.rotor_stop_fraction)
         check("settled_hold_has_no_cutting", not np.any(trajectory.blade_enabled & parked))
-        started = {event.event_id for event in replay.events if event.kind == "triggered"}
-        check("registered_actor_events_observed", started == {event.id for event in spec.events})
+        check("registered_actor_events_observed", _event_ledger_agrees(spec, regions, replay))
         if spec.task in {"crossing", "combined"}:
             check("yield_and_recovery_observed", "BRAKE" in replay.mode and "RESUME" in replay.mode)
         elif spec.task == "hold":
             check("hold_never_resumes", "BRAKE" in replay.mode and "RESUME" not in replay.mode)
+        if spec.task == "combined":
+            check("each_ball_entry_has_its_own_yield", _ball_entry_responses(spec, replay))
     fault_times = [item.first_violation_s for item in checks if item.first_violation_s is not None]
     verdict = HeroVerdict("VALID", outcome, all(item.status=="PASS" for item in checks),
                           tuple(checks), metrics, clearance, min(fault_times) if fault_times else None,

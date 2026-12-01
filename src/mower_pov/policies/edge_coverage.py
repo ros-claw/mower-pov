@@ -6,6 +6,7 @@ from math import pi
 from ..cases.boundary_geometry import minimum_clearance
 from ..cases.coverage_v2 import swept_target_mask
 from ..cases.hero_motion import MotionTrace, RouteBuilder, Segment, map_motion, primitive_trace
+from ..cases.regions import exterior_landmark
 from ..cases.resolve import canonical_digest
 
 
@@ -60,7 +61,8 @@ def _corner_candidates(spec):
 
 
 def _outside_candidates(spec):
-    bx, by, _, top = _bounds(spec, "solid")
+    x, y = zip(*exterior_landmark(spec).polygon_xy_m)
+    bx, by, top = min(x), min(y), max(y)
     for radius in (.285, .27, .31):
         route = RouteBuilder(spec.initial_pose)
         if abs(route.y - (by - radius)) > 1e-9:
