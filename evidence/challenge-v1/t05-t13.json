@@ -1,0 +1,67 @@
+{
+  "H08": {
+    "frames": 6164,
+    "sha256": "1316f496a9da1007572a33a6913acd57f65c9e1f159af14b5688cc7f648de023",
+    "state_id": "a07d9a19dfd784f426c2a30362797a0f9b2253288b16eac3635e44b248dd5682"
+  },
+  "master": {
+    "edit_sha256": "5bd0ebca84f45795d80bfbf868484dfcdd882cd2ccde6bf91c8d980e208e5389",
+    "fps": 30,
+    "frames": 3840,
+    "sha256": "191541a1ed9e661270ddaacd1ca3f132f4c0dff02f2db65abacb5b66f922f21c",
+    "size": [
+      1920,
+      1080
+    ]
+  },
+  "package": {
+    "archives_replay_edit_verified": true,
+    "bytes": 2303922147,
+    "entries": 295,
+    "file": "mower-corner-case-challenge-v1.zip",
+    "sha256": "01010bf087e87b255a44d2c1869d27aaf1505c0c5d6596a6b587f88bdf218f4f"
+  },
+  "review": {
+    "human_audition": "pending",
+    "human_continuous_view": "pending",
+    "playback": [
+      {
+        "clock_source": "external",
+        "drop_frames": 0,
+        "expected_duration_s": 128.0,
+        "final_clock_s": 128.01,
+        "log_sha256": "a2ef28954988fdef8c1e03e012e1a4aae69a1ce2cd59e006df091ae004013fb7",
+        "median_absolute_player_av_delta_s": 0.067,
+        "sha256": "e9d73aaae9f98d4bd99562823c32b6a4820ab85f80e36e51493477df690ecd47",
+        "source": "corner-case-challenge-captioned.mp4",
+        "virtual_audio": true,
+        "virtual_video": true,
+        "wall_s": 128.49518832191825
+      },
+      {
+        "clock_source": "external",
+        "drop_frames": 0,
+        "expected_duration_s": 205.46666666666667,
+        "final_clock_s": 205.41,
+        "log_sha256": "3979e6895655b04066114730d7b94d26cd8fb074b151d14fa08432da0b6aa81a",
+        "median_absolute_player_av_delta_s": 0.026,
+        "sha256": "1316f496a9da1007572a33a6913acd57f65c9e1f159af14b5688cc7f648de023",
+        "source": "H08-coverage-recovery-full-episode.mp4",
+        "virtual_audio": true,
+        "virtual_video": true,
+        "wall_s": 205.86530865635723
+      }
+    ],
+    "program_playback": "PASS"
+  },
+  "simulation_source_commit": "e0d89d7f3b4da2b5f800fee4f7d1bf9702f6042b",
+  "status": "local-review-pending",
+  "tests": {
+    "H08_joint": 5,
+    "H08_sequential": 5,
+    "full_count": 266,
+    "hero_scenarios": 40,
+    "legacy_scenarios": 30
+  },
+  "video_source_commit": "b5ada98d36953e97cdc38d446c7ec67d3752cc23"
+}
