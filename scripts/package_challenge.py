@@ -109,6 +109,21 @@ def make_candidate(production, zip_path, notes, visual_source, simulation_source
         for item in episode.iterdir():
             if item.is_file():
                 add(f"episodes/{key}/{item.name}",item)
+        figure = delivery/"measurement"/key
+        phase = _read(figure/"phases.json")
+        if phase["state_id"] != edl["episodes"][key]["state_id"]:
+            raise ValueError(f"unexpected measurement state for {key}")
+        add(f"geometry/{key}/geometry.png", figure/"geometry.png", phase["geometry_sha256"])
+        for note in ("phases.json", "convergence.json"):
+            add(f"geometry/{key}/{note}", figure/note)
+    for window in reference["onboard_windows"]:
+        index = f"{window['clip']:02d}"
+        evidence = delivery/"windows"/index
+        report = _read(_check(evidence/"window.json", window["window_sha256"]))
+        add(f"windows/{index}/window.json", evidence/"window.json")
+        for field in ("frame_ledger", "render_request"):
+            row = report[field]
+            add(f"windows/{index}/{row['file']}", evidence/row["file"], row["sha256"])
     h08_fig = delivery/"measurement"/replay["case_id"]
     add("metrics/H08-geometry.png", h08_fig/"geometry.png", reference["verification_source_figure_sha256"])
     add("metrics/H08-phases.json", h08_fig/"phases.json", reference["verification_source_phase_sha256"])
