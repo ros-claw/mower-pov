@@ -114,6 +114,9 @@ def make_candidate(production, zip_path, notes, visual_source, simulation_source
     add("metrics/H08-phases.json", h08_fig/"phases.json", reference["verification_source_phase_sha256"])
     add("metrics/H08-grid-convergence.json", h08_fig/"convergence.json")
     add("metrics/shutter-pilot.json", production/"shutter-pilot.json")
+    add("metrics/dynamic-audio-phases.json", production/"dynamic-audio-phases.json")
+    add("keyframes/storyboard.jpg", delivery/"storyboard.jpg")
+    add("keyframes/storyboard-source.json", delivery/"storyboard-source.json")
 
     index = delivery/"release-manifest.json"
     files = {name:{"sha256": hash_file(path), "bytes":path.stat().st_size} for name,path in sorted(archive.items())}
