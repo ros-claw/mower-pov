@@ -155,8 +155,9 @@ def _vehicle(bpy, scene, cfg):
     return chassis
 
 
-def _fence(bpy, bundle, rng, *, open_north):
+def _fence(bpy, bundle, rng, *, open_north, outside_m=0.):
     w = bundle.resolved_config.world
+    width, depth = w.width_m + 2 * outside_m, w.depth_m + 2 * outside_m
     wood = [material(bpy, f"Weathered cedar {i}", (
         .108 + i * .013, .074 + i * .010, .051 + i * .008),
         surface_noise=(12, .17, .004), grain=(2.0, 2.0, .15)) for i in range(5)]
@@ -176,22 +177,22 @@ def _fence(bpy, bundle, rng, *, open_north):
         indices.extend([index] * 6)
 
     for sign in (-1, 1):
-        x = sign * (w.width_m / 2 - .04)
-        for y in np.arange(-w.depth_m / 2 + .055, w.depth_m / 2, .116):
+        x = sign * (width / 2 - .04)
+        for y in np.arange(-depth / 2 + .055, depth / 2, .116):
             h = rng.uniform(1.61, 1.68)
             board(x, y, h / 2 + .017, .041, .114, h)
         north_visible = sign != 1 or not open_north
-        y = sign * (w.depth_m / 2 - .04)
-        for x in np.arange(-w.width_m / 2 + .055, w.width_m / 2, .116):
+        y = sign * (depth / 2 - .04)
+        for x in np.arange(-width / 2 + .055, width / 2, .116):
             h = rng.uniform(1.61, 1.68)
             board(x, y, h / 2 + .017, .114, .041, h, north_visible)
-        for y in np.arange(-w.depth_m / 2 + .15, w.depth_m / 2, 1.7):
-            board(sign * (w.width_m / 2 - .105), y, .85, .13, .11, 1.72)
-        for x in np.arange(-w.width_m / 2 + .15, w.width_m / 2, 1.7):
-            board(x, sign * (w.depth_m / 2 - .105), .85, .11, .13, 1.72, north_visible)
+        for y in np.arange(-depth / 2 + .15, depth / 2, 1.7):
+            board(sign * (width / 2 - .105), y, .85, .13, .11, 1.72)
+        for x in np.arange(-width / 2 + .15, width / 2, 1.7):
+            board(x, sign * (depth / 2 - .105), .85, .11, .13, 1.72, north_visible)
         for z in (.44, 1.15):
-            board(sign * (w.width_m / 2 - .087), 0., z, .048, w.depth_m - .16, .085)
-            board(0., sign * (w.depth_m / 2 - .087), z, w.width_m - .16, .048, .085, north_visible)
+            board(sign * (width / 2 - .087), 0., z, .048, depth - .16, .085)
+            board(0., sign * (depth / 2 - .087), z, width - .16, .048, .085, north_visible)
     obj = mesh_object(bpy, "Weathered horizontal-railed timber fence", vertices, faces, wood[0])
     for mat in wood[1:]:
         obj.data.materials.append(mat)
@@ -423,7 +424,7 @@ def _light(bpy, scene, *, mowing_course=False):
 
 PRESETS = {
     "smoke": (640, 360, 8), "preview": (960, 540, 32), "beauty": (1280, 720, 48),
-    "final": (1920, 1080, 128),
+    "final": (1920, 1080, 128), "hero": (960, 540, 8),
 }
 
 
@@ -455,6 +456,8 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
 
     bundle = load_bundle(Path(run_dir))
     cfg = bundle.resolved_config
+    hero_regions = (bundle.manifest["identity"].get("hero_regions")
+                    if cfg.scenario == "static-case" else None)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -479,11 +482,19 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
     scene.view_layers[0].cycles.denoising_store_passes = True
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.exposure = .14
-    _light(bpy, scene, mowing_course=cfg.scenario == "mowing-course")
-    soil = material(bpy, "Patchy loam and basal grass", (.080, .104, .035),
-                    surface_noise=(11, .23, .029))
+    _light(bpy, scene, mowing_course=cfg.scenario == "mowing-course" or hero_regions is not None)
+    if hero_regions is not None:
+        soil = material(bpy, "Weathered garden gravel", (.171, .138, .091),
+                        surface_noise=(96, .29, .008))
+    else:
+        soil = material(bpy, "Patchy loam and basal grass", (.080, .104, .035),
+                        surface_noise=(11, .23, .029))
     _ground(bpy, bundle, soil)
-    if cfg.scenario == "static-case":
+    if hero_regions is not None:
+        from .blender_hero import make_hero_yard
+
+        foliage, yard_life = make_hero_yard(bpy, bundle, hero_regions, soil), None
+    elif cfg.scenario == "static-case":
         from .blender_case import make_static_obstacles
 
         make_static_obstacles(bpy, bundle)

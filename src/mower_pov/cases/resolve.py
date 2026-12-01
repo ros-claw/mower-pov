@@ -34,10 +34,18 @@ _JUDGE_FILES = ("cases/evaluation.py", "cases/geometry.py", "cases/metrics.py")
 _RUNNER_FILES = ("cases/evidence.py", "cases/runner.py", "cases/schema.py", "cases/scenario-v1.schema.json")
 
 
-@lru_cache(maxsize=3)
+_HERO_FILES = (
+    "cases/contracts_v2.py", "cases/schema_v2.py", "cases/scenario-v2.schema.json",
+    "cases/hero.py", "cases/hero_motion.py", "cases/regions.py", "cases/boundary_geometry.py",
+    "cases/coverage_v2.py", "cases/reachability.py", "policies/edge_coverage.py",
+)
+
+
+@lru_cache(maxsize=4)
 def source_digest(component):
     """Hash numeric and adjudication sources independently of Blender assets."""
-    selected = {"kernel": _KERNEL_FILES, "judge": _JUDGE_FILES, "runner": _RUNNER_FILES}[component]
+    selected = {"kernel": _KERNEL_FILES, "judge": _JUDGE_FILES, "runner": _RUNNER_FILES,
+                "hero": _KERNEL_FILES + _JUDGE_FILES + _HERO_FILES}[component]
     root = Path(__file__).resolve().parents[1]
     return canonical_digest({name: sha256((root / name).read_bytes()).hexdigest()
                              for name in selected})

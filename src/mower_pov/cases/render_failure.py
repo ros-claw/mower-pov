@@ -27,13 +27,21 @@ def window_frames(window, fps, frame_count):
 def _bundle(case, trace, output):
     from ..cache import SCHEMA_VERSION, _array_identity, _datasets, compute_run_id, save_bundle
     from ..contracts import RunBundle
+    from .contracts_v2 import HeroSpec
 
     config = replace(trace.config, scenario="static-case")
     data = _datasets(trace.terrain, trace.trajectory, trace.roots, trace.cut_state, trace.story)
     identity = {"schema_version":SCHEMA_VERSION, "config":asdict(config),
                 "arrays":{name:_array_identity(values) for name, values in data.items()},
-                "events_sha256":trace.events_sha256, "state_id":trace.state_id,
-                "static_obstacles":[asdict(item) for item in case.world.obstacles]}
+                "events_sha256":trace.events_sha256, "state_id":trace.state_id}
+    if isinstance(case, HeroSpec):
+        from .regions import resolve_regions
+
+        resolved = resolve_regions(case)
+        identity["hero_regions"] = [asdict(region) for region in resolved.regions]
+        identity["hero_geometry_id"] = resolved.geometry_id
+    else:
+        identity["static_obstacles"] = [asdict(item) for item in case.world.obstacles]
     key = compute_run_id(identity)
     manifest = {"schema_version":SCHEMA_VERSION, "run_id":key, "identity":identity, "assets":[]}
     return save_bundle(RunBundle(key, output/key, config, trace.terrain, trace.trajectory, trace.roots,

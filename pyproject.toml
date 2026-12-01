@@ -16,4 +16,4 @@ dev = ["pytest==9.0.3", "matplotlib==3.10.9"]
 pythonpath = ["src"]
 
 [tool.setuptools.package-data]
-"mower_pov.cases" = ["scenario-v1.schema.json"]
+"mower_pov.cases" = ["scenario-v1.schema.json", "scenario-v2.schema.json"]

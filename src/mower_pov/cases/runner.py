@@ -108,8 +108,10 @@ def validate_suite(suite):
 
 
 def _requests(request):
-    policy = LegacyPlanner(request.policy_id)
-    sources = {"policy":[policy.id, policy.version], "kernel_sha256":source_digest("kernel"),
+    hero = request.policy_id == "edge-coverage"
+    policy = None if hero else LegacyPlanner(request.policy_id)
+    details = ["edge-coverage", "1"] if hero else [policy.id, policy.version]
+    sources = {"policy":details, "kernel_sha256":source_digest("hero" if hero else "kernel"),
                "judge_sha256":source_digest("judge"), "evaluator":EVALUATOR_VERSION,
                "runner_sha256":source_digest("runner"),
                "timeout_s":request.timeout_s}
@@ -143,15 +145,42 @@ def _worker(path, identifier, seed, policy, directory, digest):
         data = read_json(entry.path)
         data["seed"] = case.seed
         write_json(directory/"case.json", data)
-        trace = run_offline(case, LegacyPlanner(policy))
-        # Persist actual state before independent evaluation so a judge crash is inspectable.
-        write_trace(trace, directory)
-        verdict = evaluate_episode(case, trace)
-        save_episode(trace, verdict, directory)
+        if (case.version == 2) != (policy == "edge-coverage"):
+            write_json(directory/"verdict.json", _failed("INVALID_INPUT", "policy and scenario version differ"))
+        elif case.version == 2:
+            _run_hero_case(case, directory)
+        else:
+            trace = run_offline(case, LegacyPlanner(policy))
+            # Persist actual state before independent evaluation so a judge crash is inspectable.
+            write_trace(trace, directory)
+            verdict = evaluate_episode(case, trace)
+            save_episode(trace, verdict, directory)
     except Exception as exc:
         atomic_write(directory/"traceback.txt", lambda out: out.write(traceback.format_exc()))
         write_json(directory/"verdict.json", _failed("CRASH", str(exc)))
     return 0
+
+
+def _run_hero_case(case, directory):
+    from .hero import run_hero
+    from ..policies.edge_coverage import NoHeroPlan
+
+    if case.mode != "offline_plan_replay":
+        write_json(directory/"verdict.json", _failed("INVALID_INPUT", "dynamic v2 execution is pending"))
+        return
+    try:
+        episode = run_hero(case)
+    except NoHeroPlan as exc:
+        write_json(directory/"verdict.json", _failed("NO_FEASIBLE_PLAN", str(exc)))
+        return
+    save_episode(episode.trace, episode.verdict, directory)
+    write_json(directory/"hero-stage.json", {
+        "clip_first": episode.clip_first, "clip_stop": episode.clip_stop,
+        "segments": [asdict(item) for item in episode.plan.motion.segments],
+        "primitives": [asdict(item) for item in episode.plan.segments],
+        "plan_id": episode.plan.identity, "candidates": episode.plan.considered,
+        "safe_candidates": episode.plan.feasible, "reference_witnesses": episode.reference.witness_digests,
+    })
 
 
 def _run_task(out, request, task):
@@ -256,7 +285,7 @@ def add_case_commands(commands):
     validate.add_argument("suite", type=Path)
     run = actions.add_parser("run", help="run or resume an exact request")
     run.add_argument("suite", type=Path)
-    run.add_argument("--policy", choices=POLICY_IDS, default="legacy-joint")
+    run.add_argument("--policy", choices=(*POLICY_IDS, "edge-coverage"), default="legacy-joint")
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--no-render", action="store_true", help="compatibility flag; all batch runs are numeric")
     run.add_argument("--jobs", type=int, default=1)

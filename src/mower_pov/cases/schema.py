@@ -92,6 +92,10 @@ def _assertions(items):
 
 def load_spec(path: Path) -> ScenarioSpec:
     data = read_json(Path(path))
+    if isinstance(data, dict) and data.get("version") == 2:
+        from .schema_v2 import parse_hero_spec
+
+        return ScenarioSpec(parse_hero_spec(data))
     error = next(_SCHEMA.iter_errors(data), None)
     if error is not None:
         where = ".".join(map(str, error.absolute_path)) or str(path)

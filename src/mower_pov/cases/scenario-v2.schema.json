@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Mower POV challenge scenario v2",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 2
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+    },
+    "seed": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9223372036854775807
+    },
+    "mode": {
+      "enum": [
+        "offline_plan_replay",
+        "causal-current-truth"
+      ]
+    },
+    "units": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "length": {
+          "const": "m"
+        },
+        "time": {
+          "const": "s"
+        },
+        "angle": {
+          "const": "rad"
+        }
+      },
+      "required": [
+        "length",
+        "time",
+        "angle"
+      ]
+    },
+    "frame": {
+      "const": "right-handed-z-up"
+    },
+    "robot": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "length_m": {
+          "const": 0.5
+        },
+        "width_m": {
+          "const": 0.42
+        },
+        "track_m": {
+          "const": 0.32
+        },
+        "blade_radius_m": {
+          "const": 0.14
+        },
+        "max_speed_mps": {
+          "const": 0.3
+        },
+        "max_accel_mps2": {
+          "const": 0.35
+        },
+        "max_omega_radps": {
+          "const": 0.8
+        },
+        "max_alpha_radps2": {
+          "const": 1.2
+        }
+      },
+      "required": [
+        "length_m",
+        "width_m",
+        "track_m",
+        "blade_radius_m",
+        "max_speed_mps",
+        "max_accel_mps2",
+        "max_omega_radps",
+        "max_alpha_radps2"
+      ]
+    },
+    "regions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "kind": {
+            "enum": [
+              "grass",
+              "paving",
+              "drivable",
+              "solid",
+              "cutter_forbidden",
+              "target"
+            ]
+          },
+          "polygon_xy_m": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "number",
+                "minimum": -30,
+                "maximum": 30
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "minItems": 3,
+            "maxItems": 96
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "polygon_xy_m"
+        ]
+      },
+      "minItems": 3,
+      "maxItems": 30
+    },
+    "transform": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -30,
+        "maximum": 30
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "initial_pose": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -30,
+        "maximum": 30
+      },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "observation": {
+      "enum": [
+        "known_static_geometry",
+        "current_truth_geometry"
+      ]
+    },
+    "task": {
+      "enum": [
+        "edge",
+        "corner",
+        "outside"
+      ]
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clearance_m": {
+          "const": 0.035
+        }
+      },
+      "required": [
+        "clearance_m"
+      ]
+    },
+    "termination": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_sim_time_s": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
+        }
+      },
+      "required": [
+        "max_sim_time_s"
+      ]
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "min_coverage": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "max_residual_m2": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 120
+        }
+      },
+      "required": [
+        "min_coverage"
+      ]
+    },
+    "actors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "kind": {
+            "enum": [
+              "dog",
+              "hedgehog",
+              "ball"
+            ]
+          },
+          "radius_m": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
+          },
+          "initial_xy_m": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "minimum": -30,
+              "maximum": 30
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "radius_m",
+          "initial_xy_m"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 16
+    },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "trigger_region_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          }
+        },
+        "required": [
+          "actor_id",
+          "trigger_region_id"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 24
+    },
+    "assets": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "yard-house"
+        ]
+      },
+      "minItems": 0,
+      "maxItems": 1
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "seed",
+    "mode",
+    "units",
+    "frame",
+    "robot",
+    "regions",
+    "transform",
+    "initial_pose",
+    "observation",
+    "task",
+    "constraints",
+    "termination",
+    "expected",
+    "actors",
+    "events"
+  ]
+}

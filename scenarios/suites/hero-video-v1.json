@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "id": "hero-video-v1",
+  "cases": [
+    {
+      "id": "H01-edge-flush",
+      "path": "../hero-video-v1/H01-edge-flush.json"
+    },
+    {
+      "id": "H02-inner-90",
+      "path": "../hero-video-v1/H02-inner-90.json"
+    },
+    {
+      "id": "H03-outer-sweep",
+      "path": "../hero-video-v1/H03-outer-sweep.json"
+    }
+  ]
+}
