@@ -1,0 +1,367 @@
+{
+  "stage": "T00-T04 local",
+  "baseline": "02a4b213aeae26c679f632e76b34f5bd25df7111",
+  "implementation_commit": "c282499cadac9961951b2c54b7642668a7ce3bb3",
+  "artifact_root": "runs/challenge-v1/delivery-r4",
+  "numeric_request": "b1c34fd33f8dbbc204931f1cc80a729c93c4e381879b19c066bed865c2452104",
+  "full_regression": {
+    "passed": 231,
+    "log": {
+      "path": "regression.log",
+      "sha256": "80ba6d0b0d9beb97f680f613313efa10909e2131163c59eff4ccf035812ca3f5"
+    }
+  },
+  "challenge_tests_passed": 47,
+  "legacy_parity": {
+    "path": "static-baseline-parity.json",
+    "sha256": "937983a0ecd6d749ed58a97a75807831333f4251c1b1b7c680f6350cad9757dc"
+  },
+  "numeric_source_sha256": "decab4a84be32f19920272ae3149db5c303531d83bbd792a6fbcf611b5db5c68",
+  "cases": [
+    {
+      "case_id": "H01-edge-flush",
+      "scenario_sha256": "2c0a536e9564a7c4b683e5e7ddc9e6d363ef1ab4644bb0d4a9e46163a21e15e8",
+      "state_id": "da51c3320fa6ada67f37d00c4cd295223c06cc3ab412c60aa2b5d9feff779735",
+      "geometry_id": "69435c1e2f654058bf4fac8136c1d1597a784d1c11d269bc6e70e904f41a5569",
+      "render_request_id": "ddf01d0de4e15585b68de981592185d76e5cf54c6f7864cbe548337f63f56f7b",
+      "assertions": {
+        "PASS": 11
+      },
+      "metrics_10_mm": {
+        "largest_residual_m2": 0.0,
+        "proven_unreachable_area_m2": 0.0,
+        "reference_area_m2": 0.28800000000000003,
+        "reference_cut_area_m2": 0.28800000000000003,
+        "reference_fraction_cut": 1.0,
+        "reference_id": "b2e8a09aa6e43009360a503e7074d71733c9bcddd3a28f209e3b08f3b3bc0272",
+        "repeat_area_m2": 0.0,
+        "resolution_m": 0.01,
+        "target_area_m2": 0.28800000000000003,
+        "target_cut_area_m2": 0.28800000000000003,
+        "target_fraction_cut": 1.0,
+        "target_id": "18129d7a35cc6b9642b3f6ddc1530fcb0ae863f8de57fd6f41209d133c8569f8",
+        "unknown_area_m2": 0.0
+      },
+      "clearance": {
+        "conservatism_m": 9.980232059778049e-05,
+        "kind": "body",
+        "lower_bound_m": 0.1734036501650325,
+        "object_id": "tray",
+        "observed_min_m": 0.1735034524856303,
+        "required_m": 0.035,
+        "status": "clear",
+        "time_s": 13.954687500000002
+      },
+      "convergence": {
+        "status": "STABLE",
+        "fine_step_pp": {
+          "reference_fraction_cut": 0.0,
+          "target_fraction_cut": 0.0
+        }
+      },
+      "source_frame_window": [
+        323,
+        563
+      ],
+      "duration_s": 8.0,
+      "frame_count": 240,
+      "audio_lag_samples": 0,
+      "audio_pcm_correlation": 0.9998978239162312,
+      "automatic_playback": "pass",
+      "player_dropped_frames": 0,
+      "keyframe_and_contact_sheet_review": "inspected",
+      "human_continuous_review": "pending",
+      "human_audition": "pending",
+      "evidence": {
+        "sealed_episode": {
+          "path": "hero/episodes/H01-edge-flush/manifest.json",
+          "sha256": "c7e4e7bb4b8600bb0597a0395c4055c360d4f19814fa07ce138323ada4816ef1"
+        },
+        "trajectory": {
+          "path": "hero/episodes/H01-edge-flush/trace.npz",
+          "sha256": "6d5b71d32fc0e63ea88db0b921c6bb564695e6c1f3afe87dd7b85e211561cee2"
+        },
+        "verdict": {
+          "path": "hero/episodes/H01-edge-flush/verdict.json",
+          "sha256": "f8fd07566c7b5d783d48ec144cff5e596207ce023767c19a535b7e60cab64abe"
+        },
+        "phase_areas": {
+          "path": "measurement/H01-edge-flush/phases.json",
+          "sha256": "c9d575cef29fafdac7bb4bf21f372e7f8b09113b122d74bb43635168a8757e29"
+        },
+        "geometry": {
+          "path": "measurement/H01-edge-flush/geometry.png",
+          "sha256": "2fa420114cd8b1f9d81611ef7fa44ebf8406bfa0d3f3564ce0144da2fc1bfdaf"
+        },
+        "grid_convergence": {
+          "path": "measurement/H01-edge-flush/convergence.json",
+          "sha256": "406fdec4273209d3ff090ae4c7d1faa5b441e68c435a2b6ade17b324a83e3505"
+        },
+        "window": {
+          "path": "previews/H01-edge-flush/window.json",
+          "sha256": "7633525f2d212876f918597d7eb28ef62989642347f273ab9431594916d73cd9"
+        },
+        "video": {
+          "path": "previews/H01-edge-flush/H01-edge-flush.mp4",
+          "sha256": "874fb06157ab961ee198a23669d2e7c3b802fe91d7f1fc0f55d0c98de35923a6"
+        },
+        "keyframe_sheet": {
+          "path": "previews/H01-edge-flush/keyframes.png",
+          "sha256": "f80e775579e07e817670680fdeef58b58d2854e8db706c8d507b4d942560a1ed"
+        },
+        "contact_sheet": {
+          "path": "previews/H01-edge-flush/contact.png",
+          "sha256": "b56f4351b7f4e0f159c59984588603307ec5e2f24f341137bfd3aacbaf7815a3"
+        },
+        "keyframes": [
+          {
+            "path": "previews/H01-edge-flush/keyframes/frame-000323.png",
+            "sha256": "80d167aa970d08a9d87b8dee40551a02698b097f10224f0f110e90c4b110c2be"
+          },
+          {
+            "path": "previews/H01-edge-flush/keyframes/frame-000443.png",
+            "sha256": "bc074d625e2900020fc833db7620353aaa7517a8d6a99760a903f88066ebcbec"
+          },
+          {
+            "path": "previews/H01-edge-flush/keyframes/frame-000562.png",
+            "sha256": "11f359bffbe373574682930c52bcb438622f9c4777a91d7618dcb19feaea786d"
+          }
+        ],
+        "media_check": {
+          "path": "previews/H01-edge-flush/media-check.json",
+          "sha256": "dbecae000105d0516a56d55fc1adcbdf4bef4045662382da032ba7fde8148a33"
+        }
+      }
+    },
+    {
+      "case_id": "H02-inner-90",
+      "scenario_sha256": "93049b521f4fcb6cac5ff980234d8cdc063812f0814c38931680b6b8e4f384ad",
+      "state_id": "a9a0ddf5e46e2aaa8f0daa0e80414a4d4492fb3e8b893531c4625e6236ce5d97",
+      "geometry_id": "21aadc7d798efa0bad4ec7affa7448a64e7e49d8b5ca21ef273e442609bbdcb0",
+      "render_request_id": "ae08c85b59a3283f303319aeb18639e841c30468cf72cadaff66604ebf1cc173",
+      "assertions": {
+        "PASS": 10
+      },
+      "metrics_10_mm": {
+        "largest_residual_m2": 0.0006000000000000001,
+        "proven_unreachable_area_m2": 0.0,
+        "reference_area_m2": 0.08850000000000001,
+        "reference_cut_area_m2": 0.08850000000000001,
+        "reference_fraction_cut": 1.0,
+        "reference_id": "8662453378c946e7c50d3437ed50d0ce8ee3e9d9c85ae6407877c499c49fbc34",
+        "repeat_area_m2": 0.038700000000000005,
+        "resolution_m": 0.01,
+        "target_area_m2": 0.09000000000000001,
+        "target_cut_area_m2": 0.08940000000000001,
+        "target_fraction_cut": 0.9933333333333333,
+        "target_id": "4163e6ae9dc57100de33f217fea4e1eb6730838a42cae8e2e87cdced44896a5d",
+        "unknown_area_m2": 0.0015
+      },
+      "clearance": {
+        "conservatism_m": 9.826208706466971e-05,
+        "kind": "body",
+        "lower_bound_m": 0.04340518363700659,
+        "object_id": "tray",
+        "observed_min_m": 0.04350344572407126,
+        "required_m": 0.035,
+        "status": "clear",
+        "time_s": 20.781770833333333
+      },
+      "convergence": {
+        "status": "STABLE",
+        "fine_step_pp": {
+          "reference_fraction_cut": 0.0,
+          "target_fraction_cut": 0.04444444444444695
+        }
+      },
+      "source_frame_window": [
+        687,
+        927
+      ],
+      "duration_s": 8.0,
+      "frame_count": 240,
+      "audio_lag_samples": 0,
+      "audio_pcm_correlation": 0.999916913492,
+      "automatic_playback": "pass",
+      "player_dropped_frames": 0,
+      "keyframe_and_contact_sheet_review": "inspected",
+      "human_continuous_review": "pending",
+      "human_audition": "pending",
+      "evidence": {
+        "sealed_episode": {
+          "path": "hero/episodes/H02-inner-90/manifest.json",
+          "sha256": "f5cd7e92c2dff82c1abce28119af2f6982357906b6139760e1a60198bd1a5062"
+        },
+        "trajectory": {
+          "path": "hero/episodes/H02-inner-90/trace.npz",
+          "sha256": "c8402a158cc79bf86cb934bcaee5722b583a52f40ad5863eebe94974837a2af8"
+        },
+        "verdict": {
+          "path": "hero/episodes/H02-inner-90/verdict.json",
+          "sha256": "628efad5cbd5e7eaa347fa46e197642103bd8505179184e27dd81f6fc509e20f"
+        },
+        "phase_areas": {
+          "path": "measurement/H02-inner-90/phases.json",
+          "sha256": "ad9e9355e455dc00528c0f4ba323dab97cb8f8fce63bade1bcaab8ce663df129"
+        },
+        "geometry": {
+          "path": "measurement/H02-inner-90/geometry.png",
+          "sha256": "ea842e1f39697ee0d98b374046ba980c1afe962c943649f69b0a29460da4f042"
+        },
+        "grid_convergence": {
+          "path": "measurement/H02-inner-90/convergence.json",
+          "sha256": "710984c49adc8576e79de63ae5b832c2d7d9614e62df55b5e634030767e41474"
+        },
+        "window": {
+          "path": "previews/H02-inner-90/window.json",
+          "sha256": "b4b0cff6de081ef47ffb2d65fd435d05f2502bffb3b6dfa363c991b0e32f1bc9"
+        },
+        "video": {
+          "path": "previews/H02-inner-90/H02-inner-90.mp4",
+          "sha256": "fe73140ad1aa73143c9b3efaee0f06efd1097df1da79299f8f59e882ca03d8d7"
+        },
+        "keyframe_sheet": {
+          "path": "previews/H02-inner-90/keyframes.png",
+          "sha256": "11d6a57c06c64bcaae4529a6821461ee840004c5772b5513e2104b6935b073f6"
+        },
+        "contact_sheet": {
+          "path": "previews/H02-inner-90/contact.png",
+          "sha256": "c119f4826ac548f84a266da3f498e799c3c514a6f5a2405d91e555e0ad0cead2"
+        },
+        "keyframes": [
+          {
+            "path": "previews/H02-inner-90/keyframes/frame-000687.png",
+            "sha256": "8581ef7e7064adc0aee3b3ceab2025b6b3372d6a970b318aa44e5e7a764db65f"
+          },
+          {
+            "path": "previews/H02-inner-90/keyframes/frame-000807.png",
+            "sha256": "2083d57d094423a268e98ab3544c139af9173b507f6c72e7617e093f346950e2"
+          },
+          {
+            "path": "previews/H02-inner-90/keyframes/frame-000926.png",
+            "sha256": "9881709b2163ba5d7ced432b40aecfc5c4f0b93ca0749a6aa8dd793b0d602926"
+          }
+        ],
+        "media_check": {
+          "path": "previews/H02-inner-90/media-check.json",
+          "sha256": "d6ed379beef3e7cecd97bf4d5d22bbdd2f38b0d215fe7742b5fc70c098ec1704"
+        }
+      }
+    },
+    {
+      "case_id": "H03-outer-sweep",
+      "scenario_sha256": "cbbd67b06b3ae43a0452b9b03390077c4997a47599ea877cdef99089281ef900",
+      "state_id": "66bc1e70daa8932e8f07db07b8c202ac5f24659616944b917de86b91eb2b1ebe",
+      "geometry_id": "bdad00abe57cfbe66833e809a2e649bd3efd5a3c6103f0c1863c4e9e1fb61b6e",
+      "render_request_id": "6140cbf99090d6c10e20e93e75be76141378e7ace3769d8297ef8ab662c64131",
+      "assertions": {
+        "PASS": 11
+      },
+      "metrics_10_mm": {
+        "largest_residual_m2": 1.0726,
+        "proven_unreachable_area_m2": 0.4449,
+        "reference_area_m2": 0.9293,
+        "reference_cut_area_m2": 0.7182000000000001,
+        "reference_fraction_cut": 0.7728397718713009,
+        "reference_id": "cb20c2df417fcc908fbbd6e35eb832cec52d5b8df9183cd68f07e42618696dd0",
+        "repeat_area_m2": 0.0,
+        "resolution_m": 0.01,
+        "target_area_m2": 2.3052,
+        "target_cut_area_m2": 0.8814000000000001,
+        "target_fraction_cut": 0.38235294117647056,
+        "target_id": "30592dc1247837cdf9d7d0b4bd69a28f122154f311d6d730ace27247b99aa89c",
+        "unknown_area_m2": 0.931
+      },
+      "clearance": {
+        "conservatism_m": 9.940496988067316e-05,
+        "kind": "body",
+        "lower_bound_m": 0.09990032951216715,
+        "object_id": "raised-bed",
+        "observed_min_m": 0.09999973448204783,
+        "required_m": 0.035,
+        "status": "clear",
+        "time_s": 14.227083333333333
+      },
+      "convergence": {
+        "status": "STABLE",
+        "fine_step_pp": {
+          "reference_fraction_cut": 0.17737360589806794,
+          "target_fraction_cut": 0.002776331771642271
+        }
+      },
+      "source_frame_window": [
+        309,
+        537
+      ],
+      "duration_s": 7.6,
+      "frame_count": 228,
+      "audio_lag_samples": 0,
+      "audio_pcm_correlation": 0.9997204724811051,
+      "automatic_playback": "pass",
+      "player_dropped_frames": 0,
+      "keyframe_and_contact_sheet_review": "inspected",
+      "human_continuous_review": "pending",
+      "human_audition": "pending",
+      "evidence": {
+        "sealed_episode": {
+          "path": "hero/episodes/H03-outer-sweep/manifest.json",
+          "sha256": "37bf296f66e619b1dfa332657c2d5865f94a1b00a4a8582c835272d0e76dc81d"
+        },
+        "trajectory": {
+          "path": "hero/episodes/H03-outer-sweep/trace.npz",
+          "sha256": "d478ce5c3b1f8dd76cb92ec42bb848d4922b82d7306cbb7d432b65a27b35dfdc"
+        },
+        "verdict": {
+          "path": "hero/episodes/H03-outer-sweep/verdict.json",
+          "sha256": "8a224f509801b0b00451cedc760dd9683350f4d8483356202ed7450254916b92"
+        },
+        "phase_areas": {
+          "path": "measurement/H03-outer-sweep/phases.json",
+          "sha256": "dc6d6cce8df482bcb90d77a55119c995b6f8ec4f18f613019caabb9af477b381"
+        },
+        "geometry": {
+          "path": "measurement/H03-outer-sweep/geometry.png",
+          "sha256": "be36adb900111a31ad80460e45a7be01147e34bdd0a0e0e4b3afe0882666bb03"
+        },
+        "grid_convergence": {
+          "path": "measurement/H03-outer-sweep/convergence.json",
+          "sha256": "b5dcc4b9c384b482b6758a86fc9ad9c717a43ea7a4ec7b26b824963e09c75bda"
+        },
+        "window": {
+          "path": "previews/H03-outer-sweep/window.json",
+          "sha256": "94ec1363d74bc83ec3de071f25661ca7b8b0bce5f4752f85c00b1e02595f3d80"
+        },
+        "video": {
+          "path": "previews/H03-outer-sweep/H03-outer-sweep.mp4",
+          "sha256": "d43d6b3d8abba8b52137a15daac9dadcb041808a1175c2b4f46655f4ebfe076f"
+        },
+        "keyframe_sheet": {
+          "path": "previews/H03-outer-sweep/keyframes.png",
+          "sha256": "b6f7cbc89f3215d7205f4a3add70a7d150e69abe5323f57af19dd106cf27c5be"
+        },
+        "contact_sheet": {
+          "path": "previews/H03-outer-sweep/contact.png",
+          "sha256": "5838e0fb9c4db79fab01a7345794e750ccd8e485352beccbc4e4bd854aceaff3"
+        },
+        "keyframes": [
+          {
+            "path": "previews/H03-outer-sweep/keyframes/frame-000309.png",
+            "sha256": "f7325aabf919e37d5de37cb135a8004af5aee5a3e58865de7a4f06aeef399561"
+          },
+          {
+            "path": "previews/H03-outer-sweep/keyframes/frame-000423.png",
+            "sha256": "1c6ec102a64e94029a7a29b6d3c40bb649ae8e6dbbee295a739e8b5866f8f7f0"
+          },
+          {
+            "path": "previews/H03-outer-sweep/keyframes/frame-000536.png",
+            "sha256": "c28c68b8c41ea4162dfd29740b794d80dea730ee79ac51ea393290bde879d1b6"
+          }
+        ],
+        "media_check": {
+          "path": "previews/H03-outer-sweep/media-check.json",
+          "sha256": "930ba01dd1d630116fe8aa4457ed7e5bf90232a2b4859c46ff9b340b54318cd3"
+        }
+      }
+    }
+  ]
+}
