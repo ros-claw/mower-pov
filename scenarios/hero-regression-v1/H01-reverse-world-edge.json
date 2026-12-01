@@ -1,0 +1,136 @@
+{
+  "version": 2,
+  "id": "H01-reverse-world-edge",
+  "seed": 20261605,
+  "mode": "offline_plan_replay",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {
+      "id": "lawn",
+      "kind": "grass",
+      "polygon_xy_m": [
+        [
+          -1.9,
+          0
+        ],
+        [
+          1.9,
+          0
+        ],
+        [
+          1.9,
+          1.45
+        ],
+        [
+          -1.9,
+          1.45
+        ]
+      ]
+    },
+    {
+      "id": "edge-band",
+      "kind": "target",
+      "polygon_xy_m": [
+        [
+          -1.2,
+          0
+        ],
+        [
+          1.2,
+          0
+        ],
+        [
+          1.2,
+          0.12
+        ],
+        [
+          -1.2,
+          0.12
+        ]
+      ]
+    },
+    {
+      "id": "tray",
+      "kind": "drivable",
+      "polygon_xy_m": [
+        [
+          -1.92,
+          -0.45
+        ],
+        [
+          1.92,
+          -0.45
+        ],
+        [
+          1.92,
+          1.26
+        ],
+        [
+          -1.92,
+          1.26
+        ]
+      ]
+    },
+    {
+      "id": "concrete",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -1.92,
+          -0.45
+        ],
+        [
+          1.92,
+          -0.45
+        ],
+        [
+          1.92,
+          0
+        ],
+        [
+          -1.92,
+          0
+        ]
+      ]
+    }
+  ],
+  "transform": [
+    0.12,
+    0.2,
+    3.141592653589793
+  ],
+  "initial_pose": [
+    -1.48,
+    0.05,
+    0.0
+  ],
+  "observation": "known_static_geometry",
+  "task": "edge",
+  "constraints": {
+    "clearance_m": 0.035
+  },
+  "termination": {
+    "max_sim_time_s": 45
+  },
+  "expected": {
+    "min_coverage": 0.98,
+    "max_residual_m2": 0.01
+  },
+  "actors": [],
+  "events": []
+}

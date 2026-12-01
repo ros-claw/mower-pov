@@ -1,0 +1,329 @@
+{
+  "version": 2,
+  "id": "H08-closed-left-bypass",
+  "seed": 20261612,
+  "mode": "causal-current-truth",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {
+      "id": "lawn",
+      "kind": "grass",
+      "polygon_xy_m": [
+        [
+          -2.85,
+          -1.55
+        ],
+        [
+          2.6,
+          -1.55
+        ],
+        [
+          2.6,
+          1.6
+        ],
+        [
+          -2.85,
+          1.6
+        ]
+      ]
+    },
+    {
+      "id": "courtyard",
+      "kind": "drivable",
+      "polygon_xy_m": [
+        [
+          -2.95,
+          -1.95
+        ],
+        [
+          2.66,
+          -1.95
+        ],
+        [
+          2.66,
+          1.9
+        ],
+        [
+          -2.95,
+          1.9
+        ]
+      ]
+    },
+    {
+      "id": "nominal-task",
+      "kind": "target",
+      "polygon_xy_m": [
+        [
+          -1.6,
+          -1.0
+        ],
+        [
+          1.6,
+          -1.0
+        ],
+        [
+          1.6,
+          1.0
+        ],
+        [
+          -1.6,
+          1.0
+        ]
+      ]
+    },
+    {
+      "id": "raised-bed",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          1.35,
+          0.61
+        ],
+        [
+          1.84,
+          0.61
+        ],
+        [
+          1.84,
+          1.26
+        ],
+        [
+          1.62,
+          1.26
+        ],
+        [
+          1.62,
+          1.04
+        ],
+        [
+          1.35,
+          1.04
+        ]
+      ]
+    },
+    {
+      "id": "toy-trailer",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          -1.57,
+          -0.72
+        ],
+        [
+          -1.24,
+          -0.72
+        ],
+        [
+          -1.24,
+          -0.53
+        ],
+        [
+          -1.57,
+          -0.53
+        ]
+      ]
+    },
+    {
+      "id": "hose-obstacle",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          -0.72,
+          0.43
+        ],
+        [
+          0.12,
+          0.67
+        ],
+        [
+          0.1,
+          0.731
+        ],
+        [
+          -0.74,
+          0.493
+        ]
+      ]
+    },
+    {
+      "id": "hose-cutter-keepout",
+      "kind": "cutter_forbidden",
+      "polygon_xy_m": [
+        [
+          -0.72,
+          0.43
+        ],
+        [
+          0.12,
+          0.67
+        ],
+        [
+          0.1,
+          0.731
+        ],
+        [
+          -0.74,
+          0.493
+        ]
+      ]
+    },
+    {
+      "id": "roll-gate-one",
+      "kind": "trigger",
+      "polygon_xy_m": [
+        [
+          -1.08,
+          -0.05
+        ],
+        [
+          -0.85,
+          -0.05
+        ],
+        [
+          -0.85,
+          0.05
+        ],
+        [
+          -1.08,
+          0.05
+        ]
+      ]
+    },
+    {
+      "id": "roll-gate-two",
+      "kind": "trigger",
+      "polygon_xy_m": [
+        [
+          -0.81,
+          -0.51
+        ],
+        [
+          -0.63,
+          -0.51
+        ],
+        [
+          -0.63,
+          -0.39
+        ],
+        [
+          -0.81,
+          -0.39
+        ]
+      ]
+    },
+    {
+      "id": "toy-left-closure",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          -2.02,
+          0.25
+        ],
+        [
+          -1.76,
+          0.25
+        ],
+        [
+          -1.76,
+          0.62
+        ],
+        [
+          -2.02,
+          0.62
+        ]
+      ]
+    }
+  ],
+  "transform": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "initial_pose": [
+    -1.95,
+    -0.9,
+    0.0
+  ],
+  "observation": "current_truth_geometry",
+  "task": "combined",
+  "constraints": {
+    "clearance_m": 0.035
+  },
+  "termination": {
+    "max_sim_time_s": 300
+  },
+  "expected": {
+    "min_coverage": 0.0,
+    "outcome": "COMPLETED"
+  },
+  "actors": [
+    {
+      "id": "ball",
+      "kind": "ball",
+      "radius_m": 0.095,
+      "initial_xy_m": [
+        0.4,
+        -1.66
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "roll-one",
+      "actor_id": "ball",
+      "trigger_region_id": "roll-gate-one",
+      "waypoints": [
+        {
+          "xy_m": [
+            0.4,
+            0.15
+          ],
+          "travel_s": 3.5
+        },
+        {
+          "xy_m": [
+            0.4,
+            -1.66
+          ],
+          "travel_s": 2.5
+        }
+      ]
+    },
+    {
+      "id": "roll-two",
+      "actor_id": "ball",
+      "trigger_region_id": "roll-gate-two",
+      "waypoints": [
+        {
+          "xy_m": [
+            0.4,
+            -0.13
+          ],
+          "travel_s": 3.5
+        },
+        {
+          "xy_m": [
+            0.4,
+            -1.66
+          ],
+          "travel_s": 2.5
+        }
+      ]
+    }
+  ]
+}

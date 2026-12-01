@@ -1,0 +1,143 @@
+{
+  "version": 2,
+  "id": "H02-rotated-approach",
+  "seed": 20261404,
+  "mode": "offline_plan_replay",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {
+      "id": "lawn",
+      "kind": "grass",
+      "polygon_xy_m": [
+        [
+          0,
+          0
+        ],
+        [
+          1.6,
+          0
+        ],
+        [
+          1.6,
+          1.6
+        ],
+        [
+          0,
+          1.6
+        ]
+      ]
+    },
+    {
+      "id": "corner-roi",
+      "kind": "target",
+      "polygon_xy_m": [
+        [
+          0,
+          0
+        ],
+        [
+          0.3,
+          0
+        ],
+        [
+          0.3,
+          0.3
+        ],
+        [
+          0,
+          0.3
+        ]
+      ]
+    },
+    {
+      "id": "tray",
+      "kind": "drivable",
+      "polygon_xy_m": [
+        [
+          -0.55,
+          -0.55
+        ],
+        [
+          2.0,
+          -0.55
+        ],
+        [
+          2.0,
+          2.0
+        ],
+        [
+          -0.55,
+          2.0
+        ]
+      ]
+    },
+    {
+      "id": "concrete",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -0.45,
+          -0.45
+        ],
+        [
+          1.7,
+          -0.45
+        ],
+        [
+          1.7,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1.7
+        ],
+        [
+          -0.45,
+          1.7
+        ]
+      ]
+    }
+  ],
+  "transform": [
+    0.2,
+    -0.35,
+    1.5707963267948966
+  ],
+  "initial_pose": [
+    0.25,
+    0.132,
+    0.0
+  ],
+  "observation": "known_static_geometry",
+  "task": "corner",
+  "constraints": {
+    "clearance_m": 0.035
+  },
+  "termination": {
+    "max_sim_time_s": 70
+  },
+  "expected": {
+    "min_coverage": 0.98
+  },
+  "actors": [],
+  "events": []
+}

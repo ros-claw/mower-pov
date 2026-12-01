@@ -21,12 +21,13 @@ from mower_pov.rendering.driver import RenderRequest, render_frames
 from mower_pov.rendering.preview import encode_preview, frame_sources, mux_audio
 
 
-def _window(stage, fps, frame_count):
-    first, stop = stage.get("clip_first"), stage.get("clip_stop")
+def _window(stage, fps, frame_count, selection=None):
+    first, stop = selection if selection is not None else (stage.get("clip_first"), stage.get("clip_stop"))
     if (fps != 30 or type(first) is not int or type(stop) is not int
-            or not 0 <= first < stop <= frame_count or not 5 * fps <= stop - first <= 8 * fps):
-        raise ValueError("hero-stage.json must give a 5–8 s absolute window on the 30 fps timeline")
-    keys = stage.get("key_frames", [first, (first + stop) // 2, stop - 1])
+            or not 0 <= first < stop <= frame_count or stop - first < 3):
+        raise ValueError("the window must contain at least three source frames on the 30 fps timeline")
+    keys = ([first, (first + stop) // 2, stop - 1] if selection is not None
+            else stage.get("key_frames", [first, (first + stop) // 2, stop - 1]))
     if (not isinstance(keys, list) or len(keys) != 3
             or any(type(frame) is not int or not 0 <= frame < frame_count for frame in keys)
             or not keys[0] < keys[1] < keys[2]):
@@ -84,7 +85,8 @@ def _build_media(output, images, frames, fps, dimensions, wav, video):
     return report
 
 
-def render_window(run, identifier, output, blender, device, gpu_index):
+def render_window(run, identifier, output, blender, device, gpu_index, *, selection=None,
+                  preset="hero", shutter_ms=0., shutter_samples=1):
     case, trace, _ = load_episode(run, identifier)
     if not isinstance(case, HeroSpec) or trace.trajectory is None:
         raise ValueError(f"{identifier} must be a v2 hero case with an executed trajectory")
@@ -93,14 +95,14 @@ def render_window(run, identifier, output, blender, device, gpu_index):
         raise ValueError("preview output must be outside the sealed episode directory")
     stage_path = episode / "hero-stage.json"
     stage = read_json(stage_path)
-    frames, keys = _window(stage, trace.config.render.fps, trace.config.frame_count)
+    frames, keys = _window(stage, trace.config.render.fps, trace.config.frame_count, selection)
     seen = tuple(sorted(set(frames + keys)))
     output.mkdir(parents=True, exist_ok=True)
     bundle = load_bundle(_bundle(case, trace, output / "state"))
     images = output / "frames"
     result = render_frames(RenderRequest(
-        bundle.run_dir, seen, "hero", images, blender, device=device, gpu_index=gpu_index,
-        deep_focus=True, png_only=True,
+        bundle.run_dir, seen, preset, images, blender, device=device, gpu_index=gpu_index,
+        deep_focus=True, png_only=True, shutter_ms=shutter_ms, shutter_samples=shutter_samples,
     ))
     if result.failed_frames or result.produced_frames != seen:
         raise ValueError(f"Blender did not finish the hero frame window. See {result.worker_log}")
@@ -117,7 +119,7 @@ def render_window(run, identifier, output, blender, device, gpu_index):
 
     wav = synthesize_audio(bundle, output / "timeline.wav")
     video = output / f"{identifier}.mp4"
-    media = _build_media(output, images, frames, fps, PRESETS["hero"][:2], wav, video)
+    media = _build_media(output, images, frames, fps, PRESETS[preset][:2], wav, video)
     episode_record = read_json(episode / "manifest.json")
     request_path = images / "request.json"
     request = read_json(request_path)
@@ -131,7 +133,7 @@ def render_window(run, identifier, output, blender, device, gpu_index):
         "render_bundle_id": bundle.run_id, "render_request_id": request["fingerprint"],
         "render_request": _artifact(request_path, output),
         "frame_ledger": _artifact(images / "frames.jsonl", output),
-        "preset": "hero", "device": result.device,
+        "preset": preset, "device": result.device,
         "absolute_first_frame": frames[0], "absolute_stop_frame_exclusive": frames[-1] + 1,
         "keyframes": key_artifacts, "timeline_wav": _artifact(wav, output),
         "video": {**media, **_artifact(video, output)},
@@ -149,9 +151,18 @@ def main(argv=None):
     parser.add_argument("--device", choices=("CPU", "CUDA", "OPTIX", "HIP", "ONEAPI", "METAL"),
                         default="CPU")
     parser.add_argument("--gpu-index", type=int, default=0)
+    parser.add_argument("--frames", help="Absolute frames as first:stop, with stop excluded")
+    parser.add_argument("--preset", choices=PRESETS, default="hero")
+    parser.add_argument("--shutter-ms", type=float, default=0.)
+    parser.add_argument("--shutter-samples", type=int, default=1)
     args = parser.parse_args(argv)
     try:
-        print(render_window(args.run, args.case_id, args.output, args.blender, args.device, args.gpu_index))
+        selection = tuple(map(int, args.frames.split(":"))) if args.frames else None
+        if selection is not None and len(selection) != 2:
+            raise ValueError("--frames expects first:stop")
+        print(render_window(args.run, args.case_id, args.output, args.blender, args.device, args.gpu_index,
+                            selection=selection, preset=args.preset, shutter_ms=args.shutter_ms,
+                            shutter_samples=args.shutter_samples))
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.exit(2, f"render_challenge: {exc}\n")
 

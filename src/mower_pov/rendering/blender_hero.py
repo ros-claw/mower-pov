@@ -2,7 +2,8 @@
 
 import numpy as np
 
-from .blender_scene import _fence, _foliage, material, mesh_object, tube
+from .blender_house import assets_for_house
+from .blender_scene import _flowers, _foliage, box, material, mesh_object, tube
 
 
 def _ccw(points):
@@ -12,7 +13,7 @@ def _ccw(points):
     return xy if twice_area > 0 else xy[::-1]
 
 
-def _jointed(bpy, name, colors, dimensions, joint, stagger):
+def _jointed(bpy, name, colors, dimensions, joint, stagger, finish=None):
     """Show grooves in the shading without changing the physical surface."""
     mat = material(bpy, name, colors[0], .83)
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
@@ -50,6 +51,32 @@ def _jointed(bpy, name, colors, dimensions, joint, stagger):
     bsdf = nodes.get("Principled BSDF")
     links.new(color.outputs[0], bsdf.inputs["Base Color"])
     links.new(texture.outputs["Normal"], bsdf.inputs["Normal"])
+    if finish is not None:
+        mapping = nodes.new("ShaderNodeVectorMath")
+        mapping.operation = "SCALE"
+        mapping.inputs["Scale"].default_value = 1 / finish["tile_m"]
+        links.new(coords.outputs["UV"], mapping.inputs[0])
+        for channel, slot in (("base_color", "Base Color"), ("roughness", "Roughness"),
+                              ("normal", "Normal")):
+            data = finish["channels"][channel]
+            image = nodes.new("ShaderNodeTexImage")
+            image.image = bpy.data.images.load(str(data["path"]), check_existing=True)
+            image.image.colorspace_settings.name = data["colorspace"]
+            links.new(mapping.outputs[0], image.inputs["Vector"])
+            if channel == "base_color":
+                tint = nodes.new("ShaderNodeMixRGB")
+                tint.blend_type = "MULTIPLY"
+                tint.inputs[0].default_value = .66
+                links.new(color.outputs[0], tint.inputs[1])
+                links.new(image.outputs["Color"], tint.inputs[2])
+                links.new(tint.outputs[0], bsdf.inputs[slot])
+            elif channel == "normal":
+                normal = nodes.new("ShaderNodeNormalMap")
+                normal.inputs["Strength"].default_value = .32
+                links.new(image.outputs["Color"], normal.inputs["Color"])
+                links.new(normal.outputs["Normal"], grooves.inputs["Normal"])
+            else:
+                links.new(image.outputs["Color"], bsdf.inputs[slot])
     return mat
 
 
@@ -60,7 +87,7 @@ def _flat_surface(bpy, name, xy, height, mat):
 
 def _planter(bpy, name, xy, grade, brick, stone, soil):
     """Build vertical courses and a filled top from a possibly concave footprint."""
-    height = (.0, .183, .225)
+    height = (.0, .253, .292)
     count = len(xy)
     vertices = [(x, y, grade + z) for z in height for x, y in xy]
     faces, wall_uv = [], []
@@ -87,73 +114,139 @@ def _planter(bpy, name, xy, grade, brick, stone, soil):
 
 
 def _planter_foliage(xy, top):
+    from mathutils import Vector
     from mathutils.geometry import tessellate_polygon
 
-    clusters = []
+    clusters, flowers = [], []
     # A triangle's inscribed circle gives a conservative distance to the bed edge.
     # Keep the leaves, including their breeze motion, inside that circle.
-    for indices in tessellate_polygon([xy.tolist()]):
-        triangle = xy[list(indices)]
+    local = [Vector((x, y)) for x, y in xy]
+    by_coordinate = {tuple(vector): i for i, vector in enumerate(local)}
+    for face in tessellate_polygon([local]):
+        indices = [vertex if isinstance(vertex, int) else by_coordinate[tuple(vertex)]
+                   for vertex in face]
+        triangle = xy[indices]
         sides = np.linalg.norm(np.roll(triangle, -1, axis=0) - np.roll(triangle, -2, axis=0), axis=1)
         a, b = triangle[1:] - triangle[0]
         radius = abs(a[0] * b[1] - a[1] * b[0]) / sides.sum()
-        if radius >= .12:
+        if radius >= .086:
             x, y = np.average(triangle, axis=0, weights=sides)
-            clusters.append(((x, y, top + .09), (.052, .047, .10), 70, (.025, .048)))
-    return clusters
+            spread = radius * .39
+            clusters.append(((x, y, top + .108), (spread, spread, .139), 130, (.026, spread)))
+            for k, theta in enumerate(np.linspace(0, 2 * np.pi, 8, endpoint=False)):
+                root = (x + np.cos(theta) * spread * .66,
+                        y + np.sin(theta) * spread * .66, top)
+                flowers.append((root, .19 + k * .011, "salvia" if k % 3 else "daisy"))
+    return clusters, flowers
 
 
-def _backyard(bpy, bundle, rng, ground, grade, leaves):
-    """Give the low camera a yard horizon beyond the declared work area."""
-    _fence(bpy, bundle, rng, open_north=False, outside_m=.54)
-    world = bundle.resolved_config.world
-    half_width, half_depth = world.width_m / 2, world.depth_m / 2
-    x, y = half_width + 12., half_depth + 12.
-    _flat_surface(bpy, "Continuing garden ground", ((-x, -y), (x, -y), (x, y), (-x, y)),
-                  grade - .004, ground)
-    bark = material(bpy, "Weathered garden tree bark", (.116, .082, .056),
-                    surface_noise=(21, .38, .026), grain=(1.4, 1.4, .2))
-    shrubs, crowns = [], []
-    for axis, (cross, along) in enumerate(((half_width, half_depth), (half_depth, half_width))):
-        for sign in (-1, 1):
-            for local in np.linspace(-along * .88, along * .88, 15):
-                position = np.empty(2)
-                position[axis] = sign * (cross + .28)
-                position[1 - axis] = local + rng.uniform(-.09, .09)
-                scale = [0.27, .27, rng.uniform(.20, .38)]
-                scale[axis] = .13
-                shrubs.append(([*position, grade + scale[2] * .83], scale, 82, (.025, .059)))
-            for local in np.linspace(-along * .8, along * .8, 4):
-                position = np.empty(2)
-                position[axis] = sign * (cross + rng.uniform(1.25, 1.90))
-                position[1 - axis] = local + rng.uniform(-.32, .32)
-                base = np.r_[position, grade - .01]
-                tip = base + [rng.uniform(-.16, .16), rng.uniform(-.16, .16), rng.uniform(2.05, 3.14)]
-                tube(bpy, "Orchard tree trunk", base, tip, .085, .023, bark, 8)
-                for i in range(4):
-                    angle = i * np.pi / 2 + rng.uniform(-.36, .36)
-                    end = tip + [.41 * np.cos(angle), .41 * np.sin(angle), rng.uniform(.07, .36)]
-                    tube(bpy, "Orchard branch", .28 * base + .72 * tip, end, .027, .006, bark, 7)
-                    crowns.append((end, (.48, .48, .43), 142, (.036, .113)))
-    return [_foliage(bpy, "Fenceline shrubs", rng, shrubs, leaves, .26),
-            _foliage(bpy, "Backyard tree crowns", rng, crowns, leaves, .22)]
+def hose_centerline(regions):
+    """Decode numbered hose span rectangles with square ends and radii in millimeters."""
+    spans = []
+    radii = set()
+    for name, polygon in sorted(regions, key=lambda region: region[0]):
+        radius = .012 if name == "hose-obstacle" else int(name.rsplit("-r", 1)[1]) / 1000
+        radii.add(radius)
+        xy = np.asarray(polygon)
+        edges = np.roll(xy, -1, axis=0) - xy
+        widths = np.linalg.norm(edges, axis=1)
+        end_faces = np.argsort(widths)[:2]
+        feet = xy[end_faces] + .5 * edges[end_faces]
+        direction = feet[1] - feet[0]
+        padding = .5 * widths[end_faces[0]]
+        offset = direction / np.linalg.norm(direction) * padding
+        spans.append(np.asarray([feet[0] + offset, feet[1] - offset]))
+    if len(radii) != 1:
+        raise ValueError("Numbered hose spans must share one visual radius")
+    if len(spans) > 1 and np.min(np.linalg.norm(spans[1] - spans[0][0], axis=1)) < 1e-5:
+        spans[0] = spans[0][::-1]
+    path = list(spans[0])
+    for span in spans[1:]:
+        close = np.argmin(np.linalg.norm(span - path[-1], axis=1))
+        if np.linalg.norm(span[close] - path[-1]) >= 1e-5:
+            raise ValueError("Numbered hose spans do not join")
+        path.append(span[1 - close])
+    return np.asarray(path), radii.pop()
 
 
-def make_hero_yard(bpy, bundle, regions, ground):
+def _hose(bpy, rows, grade):
+    from .blender_life import _ring_curve
+
+    xy, radius = hose_centerline(rows)
+    spans = np.linalg.norm(np.diff(xy, axis=0), axis=1)
+    distance = np.r_[0., np.cumsum(spans)]
+    sample = np.sort(np.r_[distance, np.linspace(0., distance[-1], 49)[1:-1]])
+    section = np.minimum(sample, distance[-1] - sample)
+    # The ends sit near the soil. The light, unpressurized spans rest higher on the turf.
+    support = .007 + .031 * (1 - np.exp(-section / .063))
+    center = np.column_stack((np.interp(sample, distance, xy[:, 0]),
+                              np.interp(sample, distance, xy[:, 1]),
+                              grade + radius + support))
+    rubber = material(bpy, "Deep teal reinforced hose rubber", (.025, .099, .094), .38,
+                      surface_noise=(310, .21, .0004))
+    stripe = material(bpy, "Thin warm hose tracer", (.69, .403, .084), .39)
+    brass = material(bpy, "Worn brass hose connector", (.37, .213, .055), .36, .67)
+    obj = _ring_curve(bpy, "Numbered hose span sheath", [center], radius, rubber)
+    obj.data.use_fill_caps = True
+    _ring_curve(bpy, "Yellow hose tracer stripe",
+                [center + [0, 0, radius * .96]], radius * .13, stripe)
+    for i, j in ((0, np.searchsorted(sample, .055)),
+                 (-1, np.searchsorted(sample, sample[-1] - .055))):
+        axis = center[j] - center[i]
+        axis /= np.linalg.norm(axis)
+        tube(bpy, "Brass hose end", center[i], center[i] + .039 * axis, radius * 1.18,
+             radius * 1.18, brass, 16)
+
+
+def _toy_obstacle(bpy, name, xy, grade, body, trim):
+    # Keep the full footprint of each fixture, including both H05 passage faces.
+    top = .245 if name.startswith("toy-gap") else .17
+    vertices = [(x, y, grade + z) for z in (.0, top - .035, top) for x, y in xy]
+    count = len(xy)
+    faces = [(row * count + i, row * count + (i + 1) % count,
+              (row + 1) * count + (i + 1) % count, (row + 1) * count + i)
+             for row in range(2) for i in range(count)]
+    faces.append(tuple(range(2 * count, 3 * count)))
+    obj = mesh_object(bpy, name, vertices, faces, body)
+    obj.data.materials.append(trim)
+    for face in obj.data.polygons[count:2 * count]:
+        face.material_index = 1
+    if count != 4:
+        return
+    edges = np.roll(xy, -1, axis=0) - xy
+    spans = np.linalg.norm(edges, axis=1)
+    principal = int(np.argmax(spans))
+    along = edges[principal] / spans[principal]
+    length, width = spans[principal], spans[(principal + 1) % 4]
+    yaw = np.arctan2(along[1], along[0])
+    for offset in (-.27, 0., .27):
+        center = xy.mean(axis=0) + offset * length * along
+        rib = box(bpy, "Rounded molded fixture tread", (*center, grade + top + .008),
+                  (.112 * length, .71 * width, .024), body, .009)
+        rib.rotation_euler.z = yaw
+
+
+def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
+    from .blender_hero_garden import make_garden_edges
+
     grade = float(bundle.terrain.height_m[0, 0])
     rng = np.random.default_rng([bundle.resolved_config.seed, 151])
-    turf = material(bpy, "Loam and basal turf", (.070, .092, .031),
-                    surface_noise=(24, .27, .008))
-    leaves = [material(bpy, name, color, .65, translucency=.22) for name, color in (
-        ("Sunlit garden leaves", (.157, .225, .068)),
-        ("Olive garden leaves", (.113, .180, .046)),
-        ("Shaded garden leaves", (.066, .137, .035)))]
+    turf = material(bpy, "Loam and basal turf", (.105, .160, .038), .91,
+                    surface_noise=(96, .38, .006))
+    leaves = [material(bpy, name, color, .64, translucency=.31) for name, color in (
+        ("Sunlit garden leaves", (.238, .348, .058)),
+        ("Olive garden leaves", (.133, .252, .047)),
+        ("Shaded garden leaves", (.061, .157, .041)),
+        ("Golden new leaves", (.274, .315, .069)))]
+    assets, digest = assets_for_house()
+    if expected_digest is not None and digest != expected_digest:
+        raise ValueError("Hero texture catalog changed after render preflight")
+    concrete = _jointed(bpy, "Weathered honey-limestone pavers",
+                        ((.57, .416, .261), (.75, .58, .395), (.19, .145, .105)),
+                        (.51, .39), .003, 0., assets["concrete_floor_worn_001"])
     patches = [(region["id"], _ccw(region["polygon_xy_m"]))
                for region in regions if region["kind"] == "paving"]
     if patches:
-        concrete = _jointed(bpy, "Weathered concrete pavers",
-                            ((.32, .30, .25), (.39, .366, .310), (.145, .128, .102)),
-                            (.61, .46), .003, 0.)
         # Give abutting polygons the same joint grid, including in rotated layouts.
         origin = patches[0][1][0]
         edge = patches[0][1][1] - origin
@@ -166,22 +259,46 @@ def make_hero_yard(bpy, bundle, regions, ground):
                 uv.uv[index].vector = point
     solids = [(region["id"], _ccw(region["polygon_xy_m"]))
               for region in regions if region["kind"] == "solid"]
-    bed_plants = []
+    bed_plants, bed_blooms, hose = [], [], []
     if solids:
-        brick = _jointed(bpy, "Terra-cotta garden brick",
-                         ((.34, .140, .078), (.244, .084, .046), (.30, .258, .197)),
-                         (.212, .061), .005, .5)
-        stone = material(bpy, "Planter coping stone", (.237, .194, .147),
-                         surface_noise=(63, .32, .006))
+        brick = _jointed(bpy, "Russet garden masonry",
+                         ((.39, .150, .079), (.249, .089, .047), (.29, .260, .217)),
+                         (.207, .058), .0032, .5, assets["red_brick"])
+        stone = material(bpy, "Planter coping stone", (.348, .270, .186),
+                         surface_noise=(64, .41, .013))
         mulch = material(bpy, "Dark planter soil", (.056, .034, .016),
                          surface_noise=(86, .37, .012))
+        blue = material(bpy, "Satin blue outdoor play fixture", (.034, .155, .328), .38,
+                        surface_noise=(110, .31, .003))
+        ochre = material(bpy, "Ochre molded fixture trim", (.57, .292, .061), .38,
+                         surface_noise=(105, .24, .003))
         for name, xy in solids:
-            height = _planter(bpy, name, xy, grade, brick, stone, mulch)
-            bed_plants.extend(_planter_foliage(xy, grade + height))
+            if name == "hose-obstacle" or (
+                name.startswith("hose-") and name.rsplit("-r", 1)[-1].isdigit()
+            ):
+                hose.append((name, xy))
+            elif name.startswith("toy"):
+                _toy_obstacle(bpy, name, xy, grade, blue, ochre)
+            else:
+                height = _planter(bpy, name, xy, grade, brick, stone, mulch)
+                plants, flowers = _planter_foliage(xy, grade + height)
+                bed_plants.extend(plants)
+                bed_blooms.extend(flowers)
+        if hose:
+            _hose(bpy, hose, grade)
     for region in regions:
         if region["kind"] == "grass":
             _flat_surface(bpy, region["id"], _ccw(region["polygon_xy_m"]), grade + .0003, turf)
-    foliage = _backyard(bpy, bundle, rng, ground, grade, leaves)
+    outline = np.asarray([point for region in regions
+                          for point in region["polygon_xy_m"]])
+    low, high = outline.min(axis=0), outline.max(axis=0)
+
+    def slab(name, xy, height, mat):
+        return _flat_surface(bpy, name, xy, height, mat)
+
+    foliage = make_garden_edges(bpy, (low[0], high[0], low[1], high[1]), grade,
+                                rng, leaves, assets, ground, concrete, slab)
     if bed_plants:
         foliage.append(_foliage(bpy, "Low planting inside masonry", rng, bed_plants, leaves, .14))
+        foliage.append(_flowers(bpy, rng, bed_blooms))
     return foliage

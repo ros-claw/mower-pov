@@ -1,0 +1,161 @@
+{
+  "version": 2,
+  "id": "H06-dog-transformed-lawn",
+  "seed": 20261610,
+  "mode": "causal-current-truth",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {
+      "id": "lawn",
+      "kind": "grass",
+      "polygon_xy_m": [
+        [
+          -2.5,
+          -1.65
+        ],
+        [
+          2.45,
+          -1.65
+        ],
+        [
+          2.45,
+          1.7
+        ],
+        [
+          -2.5,
+          1.7
+        ]
+      ]
+    },
+    {
+      "id": "yard",
+      "kind": "drivable",
+      "polygon_xy_m": [
+        [
+          -2.75,
+          -1.8
+        ],
+        [
+          2.7,
+          -1.8
+        ],
+        [
+          2.7,
+          1.9
+        ],
+        [
+          -2.75,
+          1.9
+        ]
+      ]
+    },
+    {
+      "id": "first-stripe",
+      "kind": "target",
+      "polygon_xy_m": [
+        [
+          -1.86,
+          -0.12
+        ],
+        [
+          1.65,
+          -0.12
+        ],
+        [
+          1.65,
+          0.12
+        ],
+        [
+          -1.86,
+          0.12
+        ]
+      ]
+    },
+    {
+      "id": "dog-crossing-gate",
+      "kind": "trigger",
+      "polygon_xy_m": [
+        [
+          -1.65,
+          -0.12
+        ],
+        [
+          -1.38,
+          -0.12
+        ],
+        [
+          -1.38,
+          0.12
+        ],
+        [
+          -1.65,
+          0.12
+        ]
+      ]
+    }
+  ],
+  "transform": [
+    -0.35,
+    0.23,
+    1.5707963267948966
+  ],
+  "initial_pose": [
+    -2.05,
+    0.0,
+    0.0
+  ],
+  "observation": "current_truth_geometry",
+  "task": "crossing",
+  "constraints": {
+    "clearance_m": 0.035
+  },
+  "termination": {
+    "max_sim_time_s": 26
+  },
+  "expected": {
+    "min_coverage": 0.9,
+    "outcome": "COMPLETED"
+  },
+  "actors": [
+    {
+      "id": "dog",
+      "kind": "dog",
+      "radius_m": 0.44,
+      "initial_xy_m": [
+        0.16,
+        1.25
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "dog-crosses",
+      "actor_id": "dog",
+      "trigger_region_id": "dog-crossing-gate",
+      "waypoints": [
+        {
+          "xy_m": [
+            0.16,
+            -1.66
+          ],
+          "travel_s": 5.2
+        }
+      ]
+    }
+  ]
+}

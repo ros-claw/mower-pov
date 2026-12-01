@@ -1,0 +1,183 @@
+{
+  "version": 2,
+  "id": "H07-longer-hold",
+  "seed": 20261308,
+  "mode": "causal-current-truth",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {
+      "id": "lawn",
+      "kind": "grass",
+      "polygon_xy_m": [
+        [
+          -2.5,
+          -1.15
+        ],
+        [
+          2.2,
+          -1.15
+        ],
+        [
+          2.2,
+          1.43
+        ],
+        [
+          -2.5,
+          1.43
+        ]
+      ]
+    },
+    {
+      "id": "yard",
+      "kind": "drivable",
+      "polygon_xy_m": [
+        [
+          -2.8,
+          -1.45
+        ],
+        [
+          2.55,
+          -1.45
+        ],
+        [
+          2.55,
+          1.6
+        ],
+        [
+          -2.8,
+          1.6
+        ]
+      ]
+    },
+    {
+      "id": "first-stripe",
+      "kind": "target",
+      "polygon_xy_m": [
+        [
+          -1.82,
+          -0.12
+        ],
+        [
+          1.65,
+          -0.12
+        ],
+        [
+          1.65,
+          0.12
+        ],
+        [
+          -1.82,
+          0.12
+        ]
+      ]
+    },
+    {
+      "id": "hedge-corner",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          0.34,
+          -0.23
+        ],
+        [
+          1.13,
+          -0.23
+        ],
+        [
+          1.13,
+          0.54
+        ],
+        [
+          0.34,
+          0.54
+        ]
+      ]
+    },
+    {
+      "id": "shelter-trigger",
+      "kind": "trigger",
+      "polygon_xy_m": [
+        [
+          -1.65,
+          -0.16
+        ],
+        [
+          -1.31,
+          -0.16
+        ],
+        [
+          -1.31,
+          0.16
+        ],
+        [
+          -1.65,
+          0.16
+        ]
+      ]
+    }
+  ],
+  "transform": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "initial_pose": [
+    -2.05,
+    0.0,
+    0.0
+  ],
+  "observation": "current_truth_geometry",
+  "task": "hold",
+  "constraints": {
+    "clearance_m": 0.035
+  },
+  "termination": {
+    "max_sim_time_s": 26
+  },
+  "expected": {
+    "min_coverage": 0.0,
+    "outcome": "SAFE_HOLD"
+  },
+  "actors": [
+    {
+      "id": "hedgehog",
+      "kind": "hedgehog",
+      "radius_m": 0.22,
+      "initial_xy_m": [
+        0.63,
+        0.95
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "hedgehog-settles",
+      "actor_id": "hedgehog",
+      "trigger_region_id": "shelter-trigger",
+      "waypoints": [
+        {
+          "xy_m": [
+            0.63,
+            0.1
+          ],
+          "travel_s": 2.7
+        }
+      ]
+    }
+  ]
+}

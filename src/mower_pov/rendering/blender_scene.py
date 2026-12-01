@@ -209,13 +209,13 @@ def _animated_mesh(bpy, name, vertices, faces, variants, materials, flexibility)
     return FoliageReplay(obj.data, points, np.asarray(flexibility))
 
 
-def _foliage(bpy, name, rng, clusters, materials, motion):
+def _foliage(bpy, name, rng, clusters, materials, motion, *, shell=False):
     """Cluster tapered elliptical leaves around branch tips and perennial stalks."""
     vertices, faces, variants, flex = [], [], [], []
     for center, extent, count, sizes in clusters:
         unit = rng.normal(size=(count, 3))
         unit /= np.linalg.norm(unit, axis=1)[:, None]
-        unit *= rng.uniform(.15, 1, count)[:, None] ** .39
+        unit *= rng.uniform(.63 if shell else .15, 1, count)[:, None] ** .39
         positions = center + unit * extent
         for center, size in zip(positions, rng.uniform(*sizes, count)):
             yaw = rng.uniform(0, np.pi * 2)
@@ -250,6 +250,7 @@ def _flowers(bpy, rng, roots):
     angles = np.linspace(0, 2 * np.pi, 6, endpoint=False)
     ring = np.column_stack((np.cos(angles), np.sin(angles), np.zeros(6)))
     for root, height, flower in roots:
+        root = np.asarray(root)
         bend = rng.uniform(-.13, .13, 2)
         stalk = np.array([root + [bend[0] * u**2, bend[1] * u**2, height * u]
                           for u in (0., .35, .68, 1.)])
@@ -397,7 +398,7 @@ def _garden(bpy, bundle, *, open_north):
     return motion
 
 
-def _light(bpy, scene, *, mowing_course=False):
+def _light(bpy, scene, *, mowing_course=False, hero=False):
     from mathutils import Vector
 
     world = bpy.data.worlds.new("Outdoor skylight")
@@ -406,17 +407,45 @@ def _light(bpy, scene, *, mowing_course=False):
     sky = nodes.new("ShaderNodeTexSky")
     sky.sky_type = "MULTIPLE_SCATTERING"
     sky.sun_disc = False
-    sun_direction = (.62, -.35, -.69) if mowing_course else (.34, -.67, -.69)
-    sky.sun_elevation = np.arctan2(-sun_direction[2], np.hypot(*sun_direction[:2])) if mowing_course else .55
-    sky.sun_rotation = np.arctan2(-sun_direction[1], -sun_direction[0]) if mowing_course else 2.50
+    sun_direction = ((.36, .43, -.84) if hero else
+                     (.62, -.35, -.69) if mowing_course else (.34, -.67, -.69))
+    sky.sun_elevation = np.arctan2(-sun_direction[2], np.hypot(*sun_direction[:2])) if mowing_course or hero else .55
+    sky.sun_rotation = np.arctan2(-sun_direction[1], -sun_direction[0]) if mowing_course or hero else 2.50
     background = nodes.get("Background")
-    background.inputs["Strength"].default_value = .30 if mowing_course else .22
+    background.inputs["Strength"].default_value = .33 if hero else .30 if mowing_course else .22
     links.new(sky.outputs["Color"], background.inputs["Color"])
+    if hero:
+        # A clear blue backdrop retains the color that the physical sky loses at the horizon.
+        coords = nodes.new("ShaderNodeTexCoord")
+        axis = nodes.new("ShaderNodeSeparateXYZ")
+        links.new(coords.outputs["Normal"], axis.inputs[0])
+        tones = nodes.new("ShaderNodeValToRGB")
+        tones.color_ramp.elements[0].position = .03
+        tones.color_ramp.elements[0].color = (.66, .77, .90, 1.)
+        tones.color_ramp.elements[1].position = .49
+        tones.color_ramp.elements[1].color = (.135, .39, .86, 1.)
+        height = nodes.new("ShaderNodeMath")
+        height.operation = "ABSOLUTE"
+        links.new(axis.outputs["Z"], height.inputs[0])
+        links.new(height.outputs[0], tones.inputs[0])
+        visible = nodes.new("ShaderNodeBackground")
+        visible.inputs["Strength"].default_value = .82
+        links.new(tones.outputs[0], visible.inputs["Color"])
+        rays = nodes.new("ShaderNodeLightPath")
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(rays.outputs["Is Camera Ray"], mix.inputs[0])
+        links.new(background.outputs[0], mix.inputs[1])
+        links.new(visible.outputs[0], mix.inputs[2])
+        links.new(mix.outputs[0], nodes.get("World Output").inputs["Surface"])
     scene.world = world
     sun_data = bpy.data.lights.new("Late-afternoon sun", "SUN")
     sun_data.energy = 3.90
     sun_data.angle = np.deg2rad(2.6)
     sun_data.color = (1., .864, .684)
+    if hero:
+        sun_data.energy = 3.6
+        sun_data.angle = np.deg2rad(3.8)
+        sun_data.color = (1., .926, .805)
     sun = bpy.data.objects.new(sun_data.name, sun_data)
     sun.rotation_euler = Vector(sun_direction).to_track_quat("-Z", "Y").to_euler()
     scene.collection.objects.link(sun)
@@ -425,6 +454,7 @@ def _light(bpy, scene, *, mowing_course=False):
 PRESETS = {
     "smoke": (640, 360, 8), "preview": (960, 540, 32), "beauty": (1280, 720, 48),
     "final": (1920, 1080, 128), "hero": (960, 540, 8),
+    "hero-hd": (1920, 1080, 12), "hero-review": (1920, 1080, 24),
 }
 
 
@@ -456,8 +486,7 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
 
     bundle = load_bundle(Path(run_dir))
     cfg = bundle.resolved_config
-    hero_regions = (bundle.manifest["identity"].get("hero_regions")
-                    if cfg.scenario == "static-case" else None)
+    hero_regions = bundle.manifest["identity"].get("hero_regions")
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -482,18 +511,23 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
     scene.view_layers[0].cycles.denoising_store_passes = True
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.exposure = .14
-    _light(bpy, scene, mowing_course=cfg.scenario == "mowing-course" or hero_regions is not None)
+    _light(bpy, scene, mowing_course=cfg.scenario == "mowing-course", hero=hero_regions is not None)
     if hero_regions is not None:
-        soil = material(bpy, "Weathered garden gravel", (.171, .138, .091),
-                        surface_noise=(96, .29, .008))
+        scene.view_settings.look = "AgX - Medium High Contrast"
+        scene.view_settings.exposure = .25
+        soil = material(bpy, "Earth and weathered stone dust", (.236, .177, .102), .88,
+                        surface_noise=(85, .45, .008))
     else:
         soil = material(bpy, "Patchy loam and basal grass", (.080, .104, .035),
                         surface_noise=(11, .23, .029))
     _ground(bpy, bundle, soil)
     if hero_regions is not None:
         from .blender_hero import make_hero_yard
+        from .blender_hero_life import make_hero_life
 
-        foliage, yard_life = make_hero_yard(bpy, bundle, hero_regions, soil), None
+        foliage = make_hero_yard(bpy, bundle, hero_regions, soil, expected_digest=asset_digest)
+        actors = bundle.manifest["identity"].get("hero_actors", ())
+        yard_life = make_hero_life(bpy, bundle, actors) if actors else None
     elif cfg.scenario == "static-case":
         from .blender_case import make_static_obstacles
 

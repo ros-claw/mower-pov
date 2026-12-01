@@ -11,7 +11,7 @@ import numpy as np
 from .contracts_v2 import HeroSpec, Point, Pose, RegionKind, RegionShape
 
 WORLD_SIZE_M = (12., 10.)
-_REGION_KINDS = frozenset(("grass", "paving", "drivable", "solid", "cutter_forbidden", "target"))
+_REGION_KINDS = frozenset(("grass", "paving", "drivable", "solid", "cutter_forbidden", "target", "trigger"))
 _EPS_M = 1e-11
 
 

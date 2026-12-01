@@ -98,10 +98,14 @@ def measure(run, identifier, output):
                                   wall_grid.proven_unreachable_mask.sum() * wall_grid.grid.resolution_m**2))
         panels.append((wall_regions, wall_grid, np.zeros_like(wall_grid.grid.target_mask), trajectory,
                        "Same path with a solid wall (invalid)", False))
-    else:
+    elif spec.task == "outside":
         panels.append((regions, reference, covered, trajectory, "Outside corner and wall strip", True))
         phase_evidence.update(cut_before_turn_m2=verdict["outside_before_turn_m2"],
                               added_after_turn_m2=verdict["outside_after_turn_m2"])
+    elif spec.task == "combined":
+        panels.append((regions, reference, covered, trajectory, "Final cut state in the fixed target", True))
+        phase_evidence.update(coverage=verdict["metrics"],
+                              actor_events=read_json(Path(run)/"episodes"/identifier/"actor-events.json"))
 
     fig, axes = plt.subplots(1, len(panels), figsize=(5.1 * len(panels), 5.5), facecolor="#f8f8f1")
     for ax, panel in zip(np.atleast_1d(axes), panels, strict=True):

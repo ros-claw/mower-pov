@@ -62,7 +62,38 @@ def tracks_from_rows(rows):
                  for start, end, x0, y0, x1, y1 in rows)
 
 
+@dataclass(frozen=True)
+class SampledTrack:
+    times: np.ndarray
+    samples: np.ndarray
+
+    @property
+    def start_xy(self):
+        return self.samples[0, :2]
+
+    @property
+    def length(self):
+        return float(self.samples[-1, 3])
+
+    @property
+    def direction(self):
+        first_heading = self.samples[0, 2]
+        if self.length > 0:
+            moved = int(np.argmax(self.samples[:, 3] > 0))
+            first_heading = self.samples[moved, 2]
+        return np.array([np.cos(first_heading), np.sin(first_heading)])
+
+    def evaluate(self, time_s):
+        x, y, heading, distance, moving = (float(np.interp(time_s, self.times, signal))
+                                           for signal in self.samples.T)
+        return ActorPose((x, y), heading, distance, moving)
+
+
 def story_track(bundle, name):
+    actors = bundle.manifest["identity"].get("hero_actors", ())
+    if actors:
+        index = next(i for i, actor in enumerate(actors) if name in {actor["id"], actor["kind"]})
+        return SampledTrack(bundle.trajectory.time_s, bundle.story.tracks[:, index])
     index = ACTOR_NAMES.index(name)
     if bundle.story is None:
         return LEGACY_TRACKS[index]

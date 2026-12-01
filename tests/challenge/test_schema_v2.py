@@ -89,3 +89,21 @@ def test_public_and_packaged_schemas_match():
         assert json.loads((root/"schemas"/name).read_text()) == json.loads(
             files("mower_pov.cases").joinpath(name).read_text())
     assert load_spec(root/"scenarios/static/S01-01-thin-diagonal.json").case.version == 1
+
+
+def test_causal_script_is_typed_and_fault_intervals_are_checked(tmp_path, scene):
+    scene.update(mode="causal-current-truth", observation="current_truth_geometry", task="crossing")
+    scene["regions"].append(dict(id="cross-entry", kind="trigger",
+                                 polygon_xy_m=[[-1.2, 0.], [-.8, 0.], [-.8, .3], [-1.2, .3]]))
+    scene["actors"] = [dict(id="dog", kind="dog", radius_m=.28, initial_xy_m=[0., .9])]
+    scene["events"] = [dict(id="first", actor_id="dog", trigger_region_id="cross-entry",
+                            waypoints=[dict(xy_m=[0., -.8], travel_s=3.)])]
+    scene["observation_faults"] = [dict(kind="drop", start_s=4., end_s=4.25, actor_id="dog")]
+    scene["expected"]["outcome"] = "COMPLETED"
+    spec = load_hero_spec(_load(tmp_path, scene))
+    assert spec.events[0].waypoints[0].xy_m == (0., -.8)
+    assert spec.observation_faults[0].kind == "drop"
+    assert spec.expected_outcome == "COMPLETED"
+    scene["observation_faults"][0]["end_s"] = 3.5
+    with pytest.raises(ValueError, match="fault interval"):
+        load_hero_spec(_load(tmp_path, scene))

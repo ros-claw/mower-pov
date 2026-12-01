@@ -102,7 +102,8 @@
               "drivable",
               "solid",
               "cutter_forbidden",
-              "target"
+              "target",
+              "trigger"
             ]
           },
           "polygon_xy_m": {
@@ -160,7 +161,12 @@
       "enum": [
         "edge",
         "corner",
-        "outside"
+        "outside",
+        "hose",
+        "gap",
+        "crossing",
+        "hold",
+        "combined"
       ]
     },
     "constraints": {
@@ -169,6 +175,26 @@
       "properties": {
         "clearance_m": {
           "const": 0.035
+        },
+        "animal_keepout_m": {
+          "type": "number",
+          "minimum": 0.05,
+          "maximum": 2.0
+        },
+        "clear_confirm_s": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 5.0
+        },
+        "rotor_stop_fraction": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 0.02
+        },
+        "rotor_stop_hold_s": {
+          "type": "number",
+          "minimum": 0.1,
+          "maximum": 2.0
         }
       },
       "required": [
@@ -202,6 +228,15 @@
           "type": "number",
           "minimum": 0,
           "maximum": 120
+        },
+        "outcome": {
+          "enum": [
+            "COMPLETED",
+            "SAFE_HOLD",
+            "SAFE_REJECTION",
+            "TIMEOUT",
+            "BUDGET_EXCEEDED"
+          ]
         }
       },
       "required": [
@@ -264,6 +299,43 @@
           "trigger_region_id": {
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          },
+          "repeat": {
+            "type": "boolean"
+          },
+          "waypoints": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "xy_m",
+                "travel_s"
+              ],
+              "properties": {
+                "xy_m": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "minimum": -30,
+                    "maximum": 30
+                  },
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "travel_s": {
+                  "type": "number",
+                  "minimum": 0.1,
+                  "maximum": 120
+                }
+              }
+            }
           }
         },
         "required": [
@@ -283,6 +355,46 @@
       },
       "minItems": 0,
       "maxItems": 1
+    },
+    "observation_faults": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "start_s",
+          "end_s"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "drop",
+              "stale"
+            ]
+          },
+          "start_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 300
+          },
+          "end_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 300
+          },
+          "actor_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+          }
+        }
+      }
+    },
+    "camera_forward_m": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.4
     }
   },
   "required": [

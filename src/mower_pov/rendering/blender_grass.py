@@ -62,16 +62,18 @@ def _actor_pressure(xy, pressure, time, terrain, dog, hedgehog):
     for delay in (0., .12, .24, .36):
         timestamp = max(0., time - delay)
         fade = 1 - delay / .45
-        pose = dog.evaluate(timestamp)
-        nearby = np.flatnonzero((np.abs(xy - pose.xy) < .58).all(axis=1))
-        if len(nearby):
-            pressed = pressure[nearby].copy()
-            gait = evaluate_dog(timestamp, terrain, dog)
-            for leg in gait.legs.values():
-                if leg.planted:
-                    _press_at(xy[nearby], pressed, leg.foot_world[:2], .089, .87 * fade)
-            pressure[nearby] = pressed
-        _press_at(xy, pressure, hedgehog.evaluate(timestamp).xy, .16, .72 * fade)
+        if dog is not None:
+            pose = dog.evaluate(timestamp)
+            nearby = np.flatnonzero((np.abs(xy - pose.xy) < .58).all(axis=1))
+            if len(nearby):
+                pressed = pressure[nearby].copy()
+                gait = evaluate_dog(timestamp, terrain, dog)
+                for leg in gait.legs.values():
+                    if leg.planted:
+                        _press_at(xy[nearby], pressed, leg.foot_world[:2], .089, .87 * fade)
+                pressure[nearby] = pressed
+        if hedgehog is not None:
+            _press_at(xy, pressure, hedgehog.evaluate(timestamp).xy, .16, .72 * fade)
 
 
 @dataclass
@@ -294,9 +296,16 @@ def make_grass(scene, bundle):
     wheel_times = np.r_[state.wheel_contact_time_s[:, 0], state.wheel_contact_time_s[-1, 1]]
     wheel_points = np.concatenate((state.wheel_contact_xy_m[:, :, 0],
                                    state.wheel_contact_xy_m[-1:, :, 1]))
-    actors = None if bundle.story is None or not len(bundle.story.tracks) else tuple(
-        story_track(bundle, name) for name in ("dog", "hedgehog"))
-    props = np.zeros(0) if actors is None else _prop_pressure(xyz[:, :2], bundle.resolved_config.scenario)
+    identity = bundle.manifest["identity"]
+    if "hero_regions" in identity:
+        present = {actor["kind"]: actor["id"] for actor in identity.get("hero_actors", ())}
+        actors = tuple(story_track(bundle, present[kind]) if kind in present else None
+                       for kind in ("dog", "hedgehog")) if present else None
+        props = np.zeros(len(xyz), dtype="f")
+    else:
+        actors = None if bundle.story is None or not len(bundle.story.tracks) else tuple(
+            story_track(bundle, name) for name in ("dog", "hedgehog"))
+        props = np.zeros(0) if actors is None else _prop_pressure(xyz[:, :2], bundle.resolved_config.scenario)
     return GrassReplay(mesh, xyz[:, :2], roots.h0_m, state.root_first_cut_s, state.cut_height_m,
                        .68 + roots.width_m * 105 + .15 * roots.bend,
                        roots.azimuth_rad, roots.phase, wheel_times, wheel_points, state.wheel_width_m,

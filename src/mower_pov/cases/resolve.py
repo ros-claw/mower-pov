@@ -16,6 +16,10 @@ def resolve_case(spec: ScenarioSpec, seed: int) -> ResolvedCase:
 
 
 def scenario_digest(case: ResolvedCase) -> str:
+    if case.version == 2:
+        from .contracts_v2 import hero_identity_data
+
+        return canonical_digest(hero_identity_data(case))
     return canonical_digest(asdict(case))
 
 
@@ -38,6 +42,8 @@ _HERO_FILES = (
     "cases/contracts_v2.py", "cases/schema_v2.py", "cases/scenario-v2.schema.json",
     "cases/hero.py", "cases/hero_motion.py", "cases/regions.py", "cases/boundary_geometry.py",
     "cases/coverage_v2.py", "cases/reachability.py", "policies/edge_coverage.py",
+    "cases/obstacle_heroes.py", "cases/combined_course.py", "cases/observation.py", "cases/dynamic.py",
+    "actors/triggers.py", "policies/task_execution.py", "policies/yield_controller.py",
 )
 
 

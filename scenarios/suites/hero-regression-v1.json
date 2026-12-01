@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "id": "hero-regression-v1",
+  "cases": [
+    {
+      "id": "H01-camera-offset",
+      "path": "../hero-regression-v1/H01-camera-offset.json"
+    },
+    {
+      "id": "H01-edge-flush",
+      "path": "../hero-video-v1/H01-edge-flush.json"
+    },
+    {
+      "id": "H01-flush-narrow-paving",
+      "path": "../hero-regression-v1/H01-flush-narrow-paving.json"
+    },
+    {
+      "id": "H01-reverse-world-edge",
+      "path": "../hero-regression-v1/H01-reverse-world-edge.json"
+    },
+    {
+      "id": "H01-solid-wall-rejection",
+      "path": "../hero-regression-v1/H01-solid-wall-rejection.json"
+    },
+    {
+      "id": "H02-inner-90",
+      "path": "../hero-video-v1/H02-inner-90.json"
+    },
+    {
+      "id": "H02-longer-first-pass",
+      "path": "../hero-regression-v1/H02-longer-first-pass.json"
+    },
+    {
+      "id": "H02-rotated-approach",
+      "path": "../hero-regression-v1/H02-rotated-approach.json"
+    },
+    {
+      "id": "H02-short-approach",
+      "path": "../hero-regression-v1/H02-short-approach.json"
+    },
+    {
+      "id": "H02-two-walls-refusal",
+      "path": "../hero-regression-v1/H02-two-walls-refusal.json"
+    },
+    {
+      "id": "H03-mirrored-layout",
+      "path": "../hero-regression-v1/H03-mirrored-layout.json"
+    },
+    {
+      "id": "H03-narrow-west",
+      "path": "../hero-regression-v1/H03-narrow-west.json"
+    },
+    {
+      "id": "H03-no-outside-connection",
+      "path": "../hero-regression-v1/H03-no-outside-connection.json"
+    },
+    {
+      "id": "H03-outer-sweep",
+      "path": "../hero-video-v1/H03-outer-sweep.json"
+    },
+    {
+      "id": "H03-toy-by-corner",
+      "path": "../hero-regression-v1/H03-toy-by-corner.json"
+    },
+    {
+      "id": "H04-hose-coil",
+      "path": "../hero-regression-v1/H04-hose-coil.json"
+    },
+    {
+      "id": "H04-hose-edge",
+      "path": "../hero-regression-v1/H04-hose-edge.json"
+    },
+    {
+      "id": "H04-hose-endpoint",
+      "path": "../hero-regression-v1/H04-hose-endpoint.json"
+    },
+    {
+      "id": "H04-hose-rejoin",
+      "path": "../hero-video-v1/H04-hose-rejoin.json"
+    },
+    {
+      "id": "H04-hose-thin",
+      "path": "../hero-regression-v1/H04-hose-thin.json"
+    },
+    {
+      "id": "H05-gap-angled",
+      "path": "../hero-regression-v1/H05-gap-angled.json"
+    },
+    {
+      "id": "H05-gap-critical",
+      "path": "../hero-regression-v1/H05-gap-critical.json"
+    },
+    {
+      "id": "H05-gap-decision",
+      "path": "../hero-video-v1/H05-gap-decision.json"
+    },
+    {
+      "id": "H05-gap-exit-obstacle",
+      "path": "../hero-regression-v1/H05-gap-exit-obstacle.json"
+    },
+    {
+      "id": "H05-gap-rejection",
+      "path": "../hero-regression-v1/H05-gap-rejection.json"
+    },
+    {
+      "id": "H06-dog-dropped-observation",
+      "path": "../hero-regression-v1/H06-dog-dropped-observation.json"
+    },
+    {
+      "id": "H06-dog-earlier-crossing",
+      "path": "../hero-regression-v1/H06-dog-earlier-crossing.json"
+    },
+    {
+      "id": "H06-dog-slower-crossing",
+      "path": "../hero-regression-v1/H06-dog-slower-crossing.json"
+    },
+    {
+      "id": "H06-dog-transformed-lawn",
+      "path": "../hero-regression-v1/H06-dog-transformed-lawn.json"
+    },
+    {
+      "id": "H06-dog-yield",
+      "path": "../hero-video-v1/H06-dog-yield.json"
+    },
+    {
+      "id": "H07-approaches-diagonally",
+      "path": "../hero-regression-v1/H07-approaches-diagonally.json"
+    },
+    {
+      "id": "H07-hedgehog-hold",
+      "path": "../hero-video-v1/H07-hedgehog-hold.json"
+    },
+    {
+      "id": "H07-hedgehog-occluded-observations",
+      "path": "../hero-regression-v1/H07-hedgehog-occluded-observations.json"
+    },
+    {
+      "id": "H07-longer-hold",
+      "path": "../hero-regression-v1/H07-longer-hold.json"
+    },
+    {
+      "id": "H07-static-long-grass",
+      "path": "../hero-regression-v1/H07-static-long-grass.json"
+    },
+    {
+      "id": "H08-closed-left-bypass",
+      "path": "../hero-regression-v1/H08-closed-left-bypass.json"
+    },
+    {
+      "id": "H08-coverage-recovery",
+      "path": "../hero-video-v1/H08-coverage-recovery.json"
+    },
+    {
+      "id": "H08-late-second-entry",
+      "path": "../hero-regression-v1/H08-late-second-entry.json"
+    },
+    {
+      "id": "H08-reduced-headland",
+      "path": "../hero-regression-v1/H08-reduced-headland.json"
+    },
+    {
+      "id": "H08-shifted-toy",
+      "path": "../hero-regression-v1/H08-shifted-toy.json"
+    }
+  ]
+}

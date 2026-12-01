@@ -1,13 +1,13 @@
 """Strict loading for the versioned polygonal scene contract."""
 
-from dataclasses import asdict
 from importlib.resources import files
 import json
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from .contracts_v2 import ActorSpec, BASE_ROBOT, EventSpec, HeroSpec, RegionShape
+from .contracts_v2 import ActorSpec, ActorWaypoint, BASE_ROBOT, EventSpec, HeroSpec
+from .contracts_v2 import ObservationFault, RegionShape, hero_identity_data
 from .schema import read_json
 
 _VALIDATOR = Draft202012Validator(json.loads(
@@ -45,24 +45,45 @@ def parse_hero_spec(data) -> HeroSpec:
     actors = tuple(ActorSpec(row["id"], row["kind"], float(row["radius_m"]), _point(row["initial_xy_m"]))
                    for row in data["actors"])
     _require_unique(actors, "actor")
-    events = tuple(EventSpec(**event) for event in data["events"])
+    events = tuple(EventSpec(
+        event["actor_id"], event["trigger_region_id"], event.get("id", f"event-{index + 1}"),
+        tuple(ActorWaypoint(_point(node["xy_m"]), float(node["travel_s"]))
+              for node in event.get("waypoints", ())), event.get("repeat", False),
+    ) for index, event in enumerate(data["events"]))
+    _require_unique(events, "event")
     if any(e.actor_id not in {a.id for a in actors} or e.trigger_region_id not in {r.id for r in regions}
            for e in events):
         raise ValueError("event references unknown actor or region")
     static = data["mode"] == "offline_plan_replay"
-    if static and (actors or events):
-        raise ValueError("static runs cannot have actors or triggered events")
+    constraints = data["constraints"]
+    duration = int(data["termination"]["max_sim_time_s"])
+    faults = tuple(ObservationFault(float(fault["start_s"]), float(fault["end_s"]), fault["kind"],
+                                    fault.get("actor_id")) for fault in data.get("observation_faults", ()))
+    if any(not 0 <= f.start_s < f.end_s <= duration for f in faults):
+        raise ValueError("fault interval must have positive length and fit the simulation duration")
+    if any(f.actor_id is not None and f.actor_id not in {a.id for a in actors} for f in faults):
+        raise ValueError("fault references unknown actor")
+    if static and (actors or events or faults or constraints.keys() != {"clearance_m"}):
+        raise ValueError("static runs cannot have actors, triggered events, or dynamic settings")
+    if data["task"] in {"crossing", "hold", "combined"} and static:
+        raise ValueError("this task requires causal execution")
     if data["observation"] != ("known_static_geometry" if static else "current_truth_geometry"):
         raise ValueError("observation provider differs from the execution mode")
     residual = data["expected"].get("max_residual_m2")
     return HeroSpec(
         version=2, id=data["id"], seed=int(data["seed"]), mode=data["mode"], robot=BASE_ROBOT,
         regions=regions, transform=_point(data["transform"]), initial_pose=_point(data["initial_pose"]),
-        observation=data["observation"], task=data["task"], duration_s=int(data["termination"]["max_sim_time_s"]),
+        observation=data["observation"], task=data["task"], duration_s=duration,
         min_coverage=float(data["expected"]["min_coverage"]),
         max_residual_m2=float(residual) if residual is not None else None,
-        clearance_m=float(data["constraints"]["clearance_m"]),
+        clearance_m=float(constraints["clearance_m"]),
         actors=actors, events=events, assets=tuple(data.get("assets", [])),
+        observation_faults=faults, animal_keepout_m=float(constraints.get("animal_keepout_m", .60)),
+        clear_confirm_s=float(constraints.get("clear_confirm_s", 1.)),
+        rotor_stop_fraction=float(constraints.get("rotor_stop_fraction", .001)),
+        rotor_stop_hold_s=float(constraints.get("rotor_stop_hold_s", .25)),
+        expected_outcome=data["expected"].get("outcome"),
+        camera_forward_m=float(data.get("camera_forward_m", .18)),
     )
 
 
@@ -71,5 +92,5 @@ def load_hero_spec(path: Path) -> HeroSpec:
 
 
 def normalize_hero_spec(spec: HeroSpec) -> bytes:
-    return json.dumps(asdict(spec), sort_keys=True, separators=(",", ":"),
+    return json.dumps(hero_identity_data(spec), sort_keys=True, separators=(",", ":"),
                       allow_nan=False).encode("utf-8")

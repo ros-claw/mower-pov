@@ -3,6 +3,10 @@
   "id": "hero-video-v1",
   "cases": [
     {
+      "id": "H05-gap-rejection",
+      "path": "../hero-regression-v1/H05-gap-rejection.json"
+    },
+    {
       "id": "H01-edge-flush",
       "path": "../hero-video-v1/H01-edge-flush.json"
     },
@@ -13,6 +17,26 @@
     {
       "id": "H03-outer-sweep",
       "path": "../hero-video-v1/H03-outer-sweep.json"
+    },
+    {
+      "id": "H04-hose-rejoin",
+      "path": "../hero-video-v1/H04-hose-rejoin.json"
+    },
+    {
+      "id": "H05-gap-decision",
+      "path": "../hero-video-v1/H05-gap-decision.json"
+    },
+    {
+      "id": "H06-dog-yield",
+      "path": "../hero-video-v1/H06-dog-yield.json"
+    },
+    {
+      "id": "H07-hedgehog-hold",
+      "path": "../hero-video-v1/H07-hedgehog-hold.json"
+    },
+    {
+      "id": "H08-coverage-recovery",
+      "path": "../hero-video-v1/H08-coverage-recovery.json"
     }
   ]
 }

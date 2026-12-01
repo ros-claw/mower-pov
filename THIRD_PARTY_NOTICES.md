@@ -20,3 +20,6 @@ license. Its provenance and rig measurements are recorded in the [asset notes](d
 
 The coiled hose, watering can, and panel ball in the multi-row course use original geometry
 and procedural materials created by the project. The course reuses the two CC0 house materials above.
+The Corner Case Challenge garden reuses those pinned CC0 brick and concrete maps in its
+procedural cottage, paving and walls. The hedgehog, hose, toys and ball are generated from
+project source.

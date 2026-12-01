@@ -1,6 +1,6 @@
 """Frozen v2 scene inputs in SI units."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 
 from .contracts import RobotSpec
@@ -9,7 +9,7 @@ BASE_ROBOT = RobotSpec(.50, .42, .32, .14, .30, .35, .80, 1.20)
 WORLD_HZ = 240
 STATIC_CLEARANCE_M = .035
 
-RegionKind = Literal["grass", "paving", "drivable", "solid", "cutter_forbidden", "target"]
+RegionKind = Literal["grass", "paving", "drivable", "solid", "cutter_forbidden", "target", "trigger"]
 Point = tuple[float, float]
 Pose = tuple[float, float, float]
 
@@ -30,9 +30,26 @@ class ActorSpec:
 
 
 @dataclass(frozen=True)
+class ActorWaypoint:
+    xy_m: Point
+    travel_s: float
+
+
+@dataclass(frozen=True)
 class EventSpec:
     actor_id: str
     trigger_region_id: str
+    id: str = ""
+    waypoints: tuple[ActorWaypoint, ...] = ()
+    repeat: bool = False
+
+
+@dataclass(frozen=True)
+class ObservationFault:
+    start_s: float
+    end_s: float
+    kind: Literal["drop", "stale"]
+    actor_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -54,3 +71,24 @@ class HeroSpec:
     actors: tuple[ActorSpec, ...] = ()
     events: tuple[EventSpec, ...] = ()
     assets: tuple[str, ...] = ()
+    observation_faults: tuple[ObservationFault, ...] = ()
+    animal_keepout_m: float = .60
+    clear_confirm_s: float = 1.
+    rotor_stop_fraction: float = .001
+    rotor_stop_hold_s: float = .25
+    expected_outcome: str | None = None
+    camera_forward_m: float = .18
+
+
+def hero_identity_data(spec: HeroSpec) -> dict:
+    data = asdict(spec)
+    if spec.mode == "offline_plan_replay":
+        # The first three v2 episodes retain their original scene digests.
+        for name in ("observation_faults", "animal_keepout_m", "clear_confirm_s",
+                     "rotor_stop_fraction", "rotor_stop_hold_s"):
+            del data[name]
+        if spec.expected_outcome is None:
+            del data["expected_outcome"]
+    if spec.camera_forward_m == .18:
+        del data["camera_forward_m"]
+    return data

@@ -168,7 +168,7 @@ def render_frames(request: RenderRequest) -> RenderResult:
     if request.yard not in {"legacy", "house"}:
         raise ValueError(f"unknown yard layout {request.yard}")
     asset_digest = None
-    if request.yard == "house":
+    if request.yard == "house" or "hero_regions" in state.manifest["identity"]:
         from .blender_house import assets_for_house
 
         _, asset_digest = assets_for_house()

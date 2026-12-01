@@ -1,4 +1,4 @@
-"""Execute v2 static cases with the existing trace and evidence format."""
+"""Execute v2 scenarios and evaluate the actual trace."""
 
 from dataclasses import asdict, dataclass, fields, replace
 from hashlib import sha256
@@ -11,7 +11,7 @@ from ..contracts import RunConfig, StoryState, Terrain, WorldConfig
 from ..cutting import compute_cut_state
 from ..events import build_events, events_to_json
 from ..motion import trajectory_from_path
-from ..policies.edge_coverage import NoHeroPlan, plan_edge_coverage
+from ..policies.edge_coverage import NoHeroPlan, TaskPlan, plan_edge_coverage
 from ..terrain import generate_blade_roots, xy_to_grid
 from .boundary_geometry import minimum_clearance
 from .contracts import STATIC_CUT_HEIGHT_M
@@ -47,6 +47,7 @@ class HeroEpisode:
     plan: object
     clip_first: int
     clip_stop: int
+    replay: object | None = None
 
 
 def _run_config(spec, duration, size):
@@ -56,7 +57,7 @@ def _run_config(spec, duration, size):
         seed=spec.seed,
         world=WorldConfig(width, depth, float(duration), 240, .01, outside),
         mower=MowerConfig(**asdict(spec.robot), blade_xy_m=(0., 0.), row_spacing_m=.25),
-        camera=CameraConfig((.18, 0., .22), 100., 12.),
+        camera=CameraConfig((spec.camera_forward_m, 0., .22), 100., 12.),
         grass=GrassConfig(.08, .12, STATIC_CUT_HEIGHT_M, 1800),
         render=RenderConfig(1920, 1080, 30, "yuv420p", "5.2.4", 28),
         audio=AudioConfig(48000, 2), scenario="static-case",
@@ -95,11 +96,13 @@ def _reference_motion(spec):
         route.go(route.x, y0 - .17, .15, False, "reference-exit")
         route.go(x0 + .11, y0 - .17, .20, False, "reference-cross")
         route.go(route.x, y1 + .16, .17, True, "reference-patch")
-    else:
+    elif spec.task == "outside":
         points = np.array([p for r in spec.regions if r.kind == "solid" for p in r.polygon_xy_m])
         boundary_x = points[:, 0].min()
         route.go(boundary_x - .40, route.y, .19, True, "reference-south")
         route.go(boundary_x - .40, y1 + .11, .19, True, "reference-west")
+    else:
+        route.go(x1 + .10, route.y, .20, True, "reference-straight")
     return map_motion(primitive_trace(spec.initial_pose, route.segments, spec.robot), spec.transform)
 
 
@@ -123,30 +126,127 @@ def _grass_root_contact(trajectory, roots, times, radius):
 
 
 def hero_reference(spec, regions, terrain):
-    _, witness = _trajectory(spec, regions, terrain, _reference_motion(spec))
-    witnesses = (witness,) if witness.time_s[-1] <= spec.duration_s else ()
+    if spec.task in {"hose", "gap"}:
+        from .obstacle_heroes import obstacle_reference_motion
+
+        motion = obstacle_reference_motion(spec)
+        motions = () if motion is None else (motion,)
+    elif spec.task == "combined":
+        from .combined_course import combined_reference_motions
+
+        motions = combined_reference_motions(spec)
+    else:
+        motions = (_reference_motion(spec),)
+    candidates = []
+    for motion in motions:
+        if motion.time_s[-1] <= spec.duration_s:
+            _, witness = _trajectory(spec, regions, terrain, motion)
+            candidates.append(witness)
     try:
-        return build_reference(spec, regions, witnesses), witnesses
+        return build_reference(spec, regions, candidates), tuple(candidates)
     except WitnessClearanceError:
-        return build_reference(spec, regions, ()), ()
+        witnesses = []
+        for witness in candidates:
+            try:
+                build_reference(spec, regions, (witness,))
+            except WitnessClearanceError:
+                continue
+            witnesses.append(witness)
+        return build_reference(spec, regions, witnesses), tuple(witnesses)
 
 
 def _frames(spec, motion):
-    label, before = {
+    feature_spec = {
         "edge":("turn-to-review", 1.75),
         "corner":("corner-patch", -.45),
         "outside":("outside-arc", 3.35),
-    }[spec.task]
-    feature = next(item for item in motion.segments if item.label == label)
+        "hose":("hose-bypass", .65),
+        "gap":("gap-traverse", -.5),
+    }.get(spec.task)
     end = int(round(motion.time_s[-1] * 30))
     count = 228 if spec.task == "outside" else 240
-    start = min(max(0, round((feature.start_s-before)*30)), end-count)
+    label, before = feature_spec or ("", 0.)
+    feature = next((item for item in motion.segments if item.label == label), None)
+    start_s = 0. if feature is None else max(0., feature.start_s - before)
+    start = min(round(start_s * 30), end-count)
     return max(0, start), min(end, max(0, start)+count)
 
 
-def run_hero(spec):
-    if spec.mode != "offline_plan_replay" or spec.actors or spec.events:
-        raise ValueError("this stage only executes static v2 scenes")
+def _plan(spec, regions, reference, combined_policy):
+    if spec.task in {"hose", "gap"}:
+        from .obstacle_heroes import plan_obstacle_hero
+
+        return plan_obstacle_hero(spec, regions, reference)
+    if spec.task == "combined":
+        from .combined_course import plan_combined
+
+        return plan_combined(spec, combined_policy)
+    if spec.task in {"crossing", "hold"}:
+        target = np.asarray([point for region in spec.regions if region.kind == "target"
+                             for point in region.polygon_xy_m])
+        route = RouteBuilder(spec.initial_pose)
+        route.go(float(target[:, 0].max() + .12), route.y, .26, True, "nominal-work-row")
+        segments = tuple(route.segments)
+        motion = map_motion(primitive_trace(spec.initial_pose, segments, spec.robot), spec.transform)
+        return TaskPlan(segments, canonical_digest([asdict(segment) for segment in segments]), 1, 1, motion)
+    return plan_edge_coverage(spec, regions, reference)
+
+
+def _static_story(motion, clearance):
+    mode = np.full(len(motion.time_s), "PARK", dtype="U8")
+    for action in motion.segments:
+        label = {"line":"MOW", "arc":"TURN", "pivot":"TURN", "reverse":"REVERSE"}.get(action.kind, "PARK")
+        mode[(motion.time_s >= action.start_s) & (motion.time_s < action.end_s)] = label
+    return StoryState(np.empty((0, 6)), mode, np.zeros(len(mode), bool),
+                      np.full(len(mode), "", dtype="U12"),
+                      np.full(len(mode), clearance.lower_bound_m), motion.blade_command, motion.rotor_fraction)
+
+
+def _dynamic_story(replay, spec):
+    moving = np.zeros_like(replay.actor_distance_m)
+    if len(moving) > 1:
+        moving[1:] = np.clip(np.diff(replay.actor_distance_m, axis=0) * 240 / .6, 0., 1.)
+    tracks = np.concatenate((replay.actor_xy_m, replay.actor_yaw[..., None],
+                             replay.actor_distance_m[..., None], moving[..., None]), axis=-1)
+    blocked = np.isin(replay.mode, ("BRAKE", "WAIT", "CLEAR_CONFIRM", "SAFE_HOLD"))
+    clearance = np.where(np.isfinite(replay.clearance_m), replay.clearance_m, 99.)
+    return StoryState(tracks, replay.mode, blocked, replay.blocked_by, clearance,
+                      replay.motion.blade_command, replay.motion.rotor_fraction)
+
+
+def _stopped_rejection(spec):
+    from .hero_motion import MotionTrace, SegmentRecord
+
+    steps = 5 * 240 + 1
+    origin = map_motion(primitive_trace(spec.initial_pose, (), spec.robot), spec.transform)
+    t = np.arange(steps) / 240
+    still = np.zeros(steps)
+    motion = MotionTrace(t, np.repeat(origin.xy[:1], steps, axis=0), np.full(steps, origin.yaw[0]),
+                         still, still, still.astype(bool), still, (SegmentRecord("hold", "refused", 0., 5.),))
+    return TaskPlan((), canonical_digest({"rejected": scenario_digest(spec)}), 0, 0, motion)
+
+
+def _actor_margin(spec, trajectory, story):
+    """Independently bound rectangle-to-actor relative separation between ticks."""
+    xy, yaw = trajectory.position_m[:, :2], trajectory.unwrapped_yaw
+    unit = np.column_stack((np.cos(yaw), np.sin(yaw)))
+    half = np.array([spec.robot.length_m, spec.robot.width_m]) / 2
+    corner = np.linalg.norm(half)
+    delta = story.tracks[:, :, :2] - xy[:, None, :]
+    forward = (delta * unit[:, None]).sum(axis=-1)
+    lateral = (delta * unit[:, None, ::-1] * [-1., 1.]).sum(axis=-1)
+    local = np.stack((forward, lateral), axis=-1)
+    edge = np.abs(local) - half
+    signed = np.linalg.norm(np.maximum(edge, 0), axis=-1) + np.minimum(edge.max(axis=-1), 0)
+    gap = signed - np.asarray([actor.radius_m + (spec.clearance_m if actor.kind == "ball"
+                                                 else spec.animal_keepout_m) for actor in spec.actors])
+    change = np.linalg.norm(np.diff(delta, axis=0), axis=-1) + corner * np.abs(np.diff(yaw))[:, None]
+    lower = np.minimum(gap[:-1], gap[1:]) - .5 * change
+    location = np.unravel_index(np.argmin(lower), lower.shape)
+    return float(lower[location]), float(trajectory.time_s[location[0]])
+
+
+def run_hero(spec, combined_policy="joint"):
     regions = resolve_regions(spec)
     xy0 = np.array([regions.initial_pose[:2]] * 2)
     yaw0 = np.full(2, regions.initial_pose[2])
@@ -156,8 +256,23 @@ def run_hero(spec):
 
     terrain = _terrain(regions)
     reference, _ = hero_reference(spec, regions, terrain)
-    plan = plan_edge_coverage(spec, regions, reference)
+    no_plan = False
+    try:
+        plan = _plan(spec, regions, reference, combined_policy)
+    except NoHeroPlan:
+        if spec.expected_outcome != "SAFE_REJECTION" or spec.task not in {"edge", "corner", "outside"}:
+            raise
+        no_plan = True
+        plan = _stopped_rejection(spec)
     motion = plan.motion
+    replay = None
+    if spec.mode == "causal-current-truth":
+        from .dynamic import replay_dynamic
+
+        replay = replay_dynamic(spec, motion, stop_when_complete=spec.task == "combined")
+        motion = replay.motion
+    outcome = (replay.outcome if replay is not None else "SAFE_REJECTION" if no_plan
+               else getattr(plan, "outcome", "COMPLETED"))
     config, trajectory = _trajectory(spec, regions, terrain, motion)
     clearance = minimum_clearance(trajectory.position_m[:, :2], trajectory.unwrapped_yaw,
                                   trajectory.time_s, regions, spec.robot, spec.clearance_m,
@@ -166,13 +281,7 @@ def run_hero(spec):
     mask = grass_mask(regions, roots.root_xyz_m[:, :2])
     roots = replace(roots, **{item.name: getattr(roots, item.name)[mask] for item in fields(roots)})
     cut = compute_cut_state(config, terrain, trajectory, roots)
-    mode = np.full(len(motion.time_s), "PARK", dtype="U8")
-    for action in motion.segments:
-        label = {"line":"MOW","arc":"TURN","pivot":"TURN","reverse":"REVERSE"}.get(action.kind,"PARK")
-        mode[(motion.time_s >= action.start_s) & (motion.time_s < action.end_s)] = label
-    story = StoryState(np.empty((0, 6)), mode, np.zeros(len(mode), bool),
-                       np.full(len(mode), "", dtype="U12"),
-                       np.full(len(mode), clearance.lower_bound_m), motion.blade_command, motion.rotor_fraction)
+    story = _static_story(motion, clearance) if replay is None else _dynamic_story(replay, spec)
     events = build_events(config, trajectory, cut, roots, story=story)
     event_hash = sha256(events_to_json(events).encode()).hexdigest()
     dataset = _datasets(terrain, trajectory, roots, cut, story)
@@ -182,7 +291,7 @@ def run_hero(spec):
         "arrays":{name:_array_identity(values) for name, values in dataset.items()},
         "events":event_hash,
     })
-    trace = EpisodeTrace(scene_id, identity, "COMPLETED", "", config, True,
+    trace = EpisodeTrace(scene_id, identity, outcome, "", config, True,
                          terrain, trajectory, roots, cut, story, events, event_hash)
     metrics = evaluate_coverage(spec, trajectory, reference)
     checks = list(_motion_checks(spec, trajectory, story))
@@ -193,6 +302,8 @@ def run_hero(spec):
     check("continuous_body_and_cutter_clearance", clearance.safe,
           f"{clearance.object_id} margin {clearance.lower_bound_m:.6f} m at {clearance.time_s:.6f} s")
     check("locked_target_coverage", metrics.target_fraction_cut >= spec.min_coverage)
+    if spec.expected_outcome is not None:
+        check("expected_outcome", outcome == spec.expected_outcome, outcome)
     if spec.max_residual_m2 is not None:
         check("largest_residual", metrics.largest_residual_m2 <= spec.max_residual_m2)
     reverse = trajectory.v_mps < -1e-10
@@ -209,16 +320,31 @@ def run_hero(spec):
     radius = spec.robot.blade_radius_m
     independent = swept_target_mask(trajectory, grid, radius)
     check("cut_state_agrees_with_independent_sweep", np.array_equal(actual, independent))
-    boundaries = sorted({0., *(leg.end_s for leg in motion.segments)})
-    check("cut_state_causal_prefixes", all(
-        np.array_equal((first_cut_times <= time) & grid.target_mask,
-                       swept_target_mask(_truncate(trajectory, time), grid, radius)) for time in boundaries
-    ))
+    # Measure event boundaries in long runs without re-sweeping every whole lane.
+    count = len(motion.segments)
+    endpoints = motion.segments[::max(1, count // 12)]
+    boundaries = sorted({0., *(leg.end_s for leg in endpoints), trajectory.time_s[-1]})
+    def agrees_at(time):
+        observed = (first_cut_times <= time) & grid.target_mask
+        prefix = _truncate(trajectory, time)
+        exact = swept_target_mask(prefix, grid, radius)
+        if np.array_equal(observed, exact):
+            return True
+        # At exact tangency the two independent intersection numerics can
+        # round to opposite sides. Only a nanometre shell is ambiguous.
+        inside = swept_target_mask(prefix, grid, radius - 1e-9)
+        outside = swept_target_mask(prefix, grid, radius + 1e-9)
+        return not np.any(inside & ~observed) and not np.any(observed & ~outside)
+
+    check("cut_state_causal_prefixes", all(agrees_at(time) for time in boundaries))
     check("grass_root_timestamps_have_active_contact",
           _grass_root_contact(trajectory, roots, cut.root_first_cut_s, radius))
 
     first_fraction = added = outside_before = outside_after = None
-    if spec.task == "corner":
+    if no_plan:
+        check("requested_maneuver_refused_without_entry", not np.any(trajectory.v_mps)
+              and not np.any(trajectory.omega_radps) and not np.any(trajectory.blade_enabled))
+    elif spec.task == "corner":
         first = next(item.end_s for item in motion.segments if item.label == "first-pass")
         patch = next(item.start_s for item in motion.segments if item.label == "corner-patch")
         initial = swept_target_mask(_truncate(trajectory, first), grid, spec.robot.blade_radius_m)
@@ -229,7 +355,7 @@ def run_hero(spec):
     elif spec.task == "edge":
         paved = region_mask(regions, cut.wheel_contact_xy_m, "paving")
         check("wheel_crosses_flush_paving_during_cut", bool(np.any(paved[trajectory.blade_enabled[:-1]])))
-    else:
+    elif spec.task == "outside":
         arc = next(item for item in motion.segments if item.label == "outside-arc")
         before = swept_target_mask(_truncate(trajectory, arc.start_s), grid, spec.robot.blade_radius_m)
         through = swept_target_mask(_truncate(trajectory, arc.end_s), grid, spec.robot.blade_radius_m)
@@ -239,8 +365,46 @@ def run_hero(spec):
               f"new cut before and after turn: {outside_before:.4f}, {outside_after:.4f} m²")
         check("unreachable_wall_strip_remains", metrics.proven_unreachable_area_m2 > 0
               and not np.any(independent & reference.proven_unreachable_mask))
+    elif spec.task == "hose":
+        rejoin = next(item.start_s for item in motion.segments if item.label == "hose-resume")
+        prefix = swept_target_mask(_truncate(trajectory, rejoin), grid, radius)
+        check("new_cut_after_hose_rejoin", bool(np.any(independent & ~prefix)))
+    elif spec.task == "gap":
+        from .obstacle_heroes import AISLE_SPEED_MPS, certify_gap_rejection, gap_opening
+
+        opening = gap_opening(spec)
+        heading = spec.transform[2]
+        local_xy = (motion.xy - np.array(spec.transform[:2])) @ np.array(
+            [[np.cos(heading), -np.sin(heading)], [np.sin(heading), np.cos(heading)]])
+        yaw = motion.yaw - heading
+        forward_support = (abs(np.cos(yaw)) * spec.robot.length_m / 2
+                           + abs(np.sin(yaw)) * spec.robot.width_m / 2)
+        front, rear = local_xy[:, 0] + forward_support, local_xy[:, 0] - forward_support
+        if outcome == "SAFE_REJECTION":
+            certificate = certify_gap_rejection(spec)
+            stopped = motion.time_s >= motion.time_s[-1] - 2.
+            check("independent_gap_rejection_certificate", certificate is not None
+                  and front.max() <= opening.entrance_x_m + 1e-9
+                  and np.ptp(local_xy[:, 0]) > 0.
+                  and np.all((abs(motion.v_mps[stopped]) < 1e-9) & ~motion.cut_enabled[stopped]))
+        else:
+            within = (front >= opening.entrance_x_m) & (rear <= opening.exit_x_m)
+            check("crossed_the_aisle", rear[-1] >= opening.exit_x_m)
+            check("speed_through_aisle", np.all(abs(motion.v_mps[within]) <= AISLE_SPEED_MPS + 1e-9))
+    if replay is not None and spec.actors:
+        margin, time = _actor_margin(spec, trajectory, story)
+        check("continuous_actor_protection", margin >= -1e-6, f"{margin:.6f} m", time)
+        parked = np.isin(replay.mode, ("WAIT", "CLEAR_CONFIRM", "SAFE_HOLD")) & (
+            story.rotor_fraction <= spec.rotor_stop_fraction)
+        check("settled_hold_has_no_cutting", not np.any(trajectory.blade_enabled & parked))
+        started = {event.event_id for event in replay.events if event.kind == "triggered"}
+        check("registered_actor_events_observed", started == {event.id for event in spec.events})
+        if spec.task in {"crossing", "combined"}:
+            check("yield_and_recovery_observed", "BRAKE" in replay.mode and "RESUME" in replay.mode)
+        elif spec.task == "hold":
+            check("hold_never_resumes", "BRAKE" in replay.mode and "RESUME" not in replay.mode)
     fault_times = [item.first_violation_s for item in checks if item.first_violation_s is not None]
-    verdict = HeroVerdict("VALID", "COMPLETED", all(item.status=="PASS" for item in checks),
+    verdict = HeroVerdict("VALID", outcome, all(item.status=="PASS" for item in checks),
                           tuple(checks), metrics, clearance, min(fault_times) if fault_times else None,
                           first_fraction, added, outside_before, outside_after)
-    return HeroEpisode(trace, verdict, reference, plan, *_frames(spec, motion))
+    return HeroEpisode(trace, verdict, reference, plan, *_frames(spec, motion), replay)

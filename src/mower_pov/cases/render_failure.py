@@ -40,6 +40,9 @@ def _bundle(case, trace, output):
         resolved = resolve_regions(case)
         identity["hero_regions"] = [asdict(region) for region in resolved.regions]
         identity["hero_geometry_id"] = resolved.geometry_id
+        if case.actors:
+            identity["hero_actors"] = [{"id": actor.id, "kind": actor.kind, "radius_m": actor.radius_m}
+                                       for actor in case.actors]
     else:
         identity["static_obstacles"] = [asdict(item) for item in case.world.obstacles]
     key = compute_run_id(identity)

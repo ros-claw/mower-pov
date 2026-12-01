@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "combined-v1",
+  "cases": [
+    {
+      "id": "H08-closed-left-bypass",
+      "path": "../hero-regression-v1/H08-closed-left-bypass.json"
+    },
+    {
+      "id": "H08-late-second-entry",
+      "path": "../hero-regression-v1/H08-late-second-entry.json"
+    },
+    {
+      "id": "H08-reduced-headland",
+      "path": "../hero-regression-v1/H08-reduced-headland.json"
+    },
+    {
+      "id": "H08-shifted-toy",
+      "path": "../hero-regression-v1/H08-shifted-toy.json"
+    },
+    {
+      "id": "H08-coverage-recovery",
+      "path": "../hero-video-v1/H08-coverage-recovery.json"
+    }
+  ]
+}

@@ -24,6 +24,7 @@ from .resolve import canonical_digest, resolve_case, scenario_digest, source_dig
 from .schema import load_spec, read_json
 
 _ID = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
+_HERO_POLICIES = ("edge-coverage", "challenge-v2", "causal-current-truth", "combined-sequential")
 
 
 @dataclass(frozen=True)
@@ -108,9 +109,9 @@ def validate_suite(suite):
 
 
 def _requests(request):
-    hero = request.policy_id == "edge-coverage"
+    hero = request.policy_id in _HERO_POLICIES
     policy = None if hero else LegacyPlanner(request.policy_id)
-    details = ["edge-coverage", "1"] if hero else [policy.id, policy.version]
+    details = [request.policy_id, "2"] if hero else [policy.id, policy.version]
     sources = {"policy":details, "kernel_sha256":source_digest("hero" if hero else "kernel"),
                "judge_sha256":source_digest("judge"), "evaluator":EVALUATOR_VERSION,
                "runner_sha256":source_digest("runner"),
@@ -145,10 +146,12 @@ def _worker(path, identifier, seed, policy, directory, digest):
         data = read_json(entry.path)
         data["seed"] = case.seed
         write_json(directory/"case.json", data)
-        if (case.version == 2) != (policy == "edge-coverage"):
-            write_json(directory/"verdict.json", _failed("INVALID_INPUT", "policy and scenario version differ"))
+        if ((case.version == 2) != (policy in _HERO_POLICIES)
+                or policy == "causal-current-truth" and case.mode != "causal-current-truth"
+                or policy == "combined-sequential" and getattr(case, "task", None) != "combined"):
+            write_json(directory/"verdict.json", _failed("UNSUPPORTED", "policy does not implement this scenario"))
         elif case.version == 2:
-            _run_hero_case(case, directory)
+            _run_hero_case(case, directory, policy)
         else:
             trace = run_offline(case, LegacyPlanner(policy))
             # Persist actual state before independent evaluation so a judge crash is inspectable.
@@ -161,26 +164,36 @@ def _worker(path, identifier, seed, policy, directory, digest):
     return 0
 
 
-def _run_hero_case(case, directory):
+def _run_hero_case(case, directory, policy):
     from .hero import run_hero
     from ..policies.edge_coverage import NoHeroPlan
 
-    if case.mode != "offline_plan_replay":
-        write_json(directory/"verdict.json", _failed("INVALID_INPUT", "dynamic v2 execution is pending"))
-        return
     try:
-        episode = run_hero(case)
+        episode = run_hero(case, "sequential" if policy == "combined-sequential" else "joint")
     except NoHeroPlan as exc:
         write_json(directory/"verdict.json", _failed("NO_FEASIBLE_PLAN", str(exc)))
         return
     save_episode(episode.trace, episode.verdict, directory)
+    certificate = getattr(episode.plan, "certificate", None)
     write_json(directory/"hero-stage.json", {
         "clip_first": episode.clip_first, "clip_stop": episode.clip_stop,
         "segments": [asdict(item) for item in episode.plan.motion.segments],
         "primitives": [asdict(item) for item in episode.plan.segments],
         "plan_id": episode.plan.identity, "candidates": episode.plan.considered,
         "safe_candidates": episode.plan.feasible, "reference_witnesses": episode.reference.witness_digests,
+        "gap_certificate": None if certificate is None else asdict(certificate),
     })
+    if episode.replay is not None:
+        from .dynamic import save_checkpoint
+
+        replay = episode.replay
+        write_json(directory/"actor-events.json", [asdict(event) for event in replay.events])
+        write_json(directory/"observation-action-log.json", {
+            "observations_hz": 30, "policy_hz": 60, "world_hz": 240,
+            "observations": [asdict(observation) for observation in replay.observations],
+            "actions": [asdict(action) for action in replay.actions],
+        })
+        save_checkpoint(directory/"final-checkpoint.json", replay.checkpoint)
 
 
 def _run_task(out, request, task):
@@ -285,7 +298,7 @@ def add_case_commands(commands):
     validate.add_argument("suite", type=Path)
     run = actions.add_parser("run", help="run or resume an exact request")
     run.add_argument("suite", type=Path)
-    run.add_argument("--policy", choices=(*POLICY_IDS, "edge-coverage"), default="legacy-joint")
+    run.add_argument("--policy", choices=(*POLICY_IDS, *_HERO_POLICIES), default="legacy-joint")
     run.add_argument("--out", type=Path, required=True)
     run.add_argument("--no-render", action="store_true", help="compatibility flag; all batch runs are numeric")
     run.add_argument("--jobs", type=int, default=1)

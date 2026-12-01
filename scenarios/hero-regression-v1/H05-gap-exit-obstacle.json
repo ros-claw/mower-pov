@@ -1,0 +1,57 @@
+{
+  "version": 2,
+  "id": "H05-gap-exit-obstacle",
+  "seed": 20261254,
+  "mode": "offline_plan_replay",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "transform": [
+    0,
+    0.28,
+    0
+  ],
+  "initial_pose": [
+    -1.03,
+    0,
+    0
+  ],
+  "observation": "known_static_geometry",
+  "task": "gap",
+  "constraints": {
+    "clearance_m": 0.035
+  },
+  "termination": {
+    "max_sim_time_s": 45
+  },
+  "expected": {
+    "outcome": "COMPLETED",
+    "min_coverage": 0.65
+  },
+  "actors": [],
+  "events": [],
+  "regions": [
+    {"id": "lawn", "kind": "grass", "polygon_xy_m": [[-1.18, -0.73], [2.18, -0.73], [2.18, 0.73], [-1.18, 0.73]]},
+    {"id": "aisle-work-strip", "kind": "target", "polygon_xy_m": [[-0.26, -0.18], [1.78, -0.18], [1.78, 0.18], [-0.26, 0.18]]},
+    {"id": "tray", "kind": "drivable", "polygon_xy_m": [[-1.35, -0.76], [2.43, -0.76], [2.43, 0.76], [-1.35, 0.76]]},
+    {"id": "toy-gap-south", "kind": "solid", "polygon_xy_m": [[0, -0.76], [1.2, -0.76], [1.2, -0.27], [0, -0.27]]},
+    {"id": "toy-gap-south-no-cut", "kind": "cutter_forbidden", "polygon_xy_m": [[0, -0.76], [1.2, -0.76], [1.2, -0.27], [0, -0.27]]},
+    {"id": "toy-gap-north", "kind": "solid", "polygon_xy_m": [[0, 0.27], [1.2, 0.27], [1.2, 0.76], [0, 0.76]]},
+    {"id": "toy-gap-north-no-cut", "kind": "cutter_forbidden", "polygon_xy_m": [[0, 0.27], [1.2, 0.27], [1.2, 0.76], [0, 0.76]]},
+    {"id": "toy-exit-obstacle", "kind": "solid", "polygon_xy_m": [[1.53, 0.292], [1.88, 0.292], [1.88, 0.57], [1.53, 0.57]]},
+    {"id": "toy-exit-obstacle-no-cut", "kind": "cutter_forbidden", "polygon_xy_m": [[1.53, 0.292], [1.88, 0.292], [1.88, 0.57], [1.53, 0.57]]}
+  ]
+}
