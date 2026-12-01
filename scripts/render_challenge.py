@@ -17,7 +17,7 @@ from mower_pov.cases.evidence import hash_file, load_episode, write_json
 from mower_pov.cases.render_failure import _bundle
 from mower_pov.cases.schema import read_json
 from mower_pov.rendering.blender_scene import PRESETS
-from mower_pov.rendering.driver import RenderRequest, render_frames
+from mower_pov.rendering.driver import RenderRequest, _stats, render_frames
 from mower_pov.rendering.preview import encode_preview, frame_sources, mux_audio
 
 
@@ -43,12 +43,8 @@ def _artifact(file, output):
 
 def verified_frames(directory, frame_indices):
     """Bind the picture bytes at assembly time to the renderer's frame ledger."""
-    ledger = {}
-    with (directory/"frames.jsonl").open(encoding="utf-8") as stream:
-        for line in stream:
-            record = json.loads(line)
-            if "frame" in record:
-                ledger[record["frame"]] = record["files"]
+    ledger = {record["frame"]:record["files"] for record in _stats(directory/"frames.jsonl")
+              if "frame" in record}
     indices = tuple(frame_indices)
     sources = frame_sources([directory], indices)
     for frame, path in zip(indices, sources, strict=True):
