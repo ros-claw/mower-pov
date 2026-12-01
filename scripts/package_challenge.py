@@ -102,13 +102,16 @@ def make_candidate(production, zip_path, notes, visual_source, simulation_source
             add(f"metrics/{alias}/{episode.name}/verdict.json", episode/"verdict.json")
     add("metrics/refined-comparison.json",production/"refined-comparison.json")
     add("metrics/refined-full-regression.log",production/"refined-full-regression.log")
+    for name, expected in (("trial", edl["request_sha256"]),
+                           ("refined-joint", edl["combined_request_sha256"])):
+        add(f"replay/{name}/request.json", production/name/"request.json", expected)
     for key in edl["episodes"]:
         run = production / ("refined-joint" if key.startswith("H08-") else "trial")
         episode = run/"episodes"/key
         _check(episode/"manifest.json", edl["episodes"][key]["manifest_sha256"])
         for item in episode.iterdir():
             if item.is_file():
-                add(f"episodes/{key}/{item.name}",item)
+                add(f"replay/{run.name}/episodes/{key}/{item.name}",item)
         figure = delivery/"measurement"/key
         phase = _read(figure/"phases.json")
         if phase["state_id"] != edl["episodes"][key]["state_id"]:

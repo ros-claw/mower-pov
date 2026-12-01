@@ -46,4 +46,6 @@ python scripts/assemble_challenge.py plan --run runs/main-episodes --combined-ru
 
 后续 GPU 分段和合成使用仓库的 `produce_challenge.py`、`assemble_challenge.py` 和 `finalize_challenge.py`。媒体打包命令的 `--require-human-review` 用于验证已签核的候选。完整资产归属见《第三方许可说明》。
 
+交付包的 `replay/trial` 和 `replay/refined-joint` 保留了两份真实请求和已用 episode。将这两个目录分别传给 `assemble_challenge.py plan` 的 `--run` 与 `--combined-run`，可以重新读取封存状态并重建同一主片剪辑。
+
 实现、路线对照、渲染样片迭代和工程复核由本次 Codex 会话执行。会话记录给出的代理身份为 GPT-6，精确模型构建号未记录。用户提供了分镜、场景设计和视觉反馈，实际作业状态、素材、帧段和媒体由测量与渲染任务分别保存。
