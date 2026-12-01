@@ -61,11 +61,14 @@ def _ass(clips, traces, output, size, *, debug=False):
     previous = None
     for clip in clips:
         first, stop = clip.timeline_first, clip.timeline_stop
-        if previous != clip.section and clip.section != "verification":
+        starts_chapter = previous != clip.section
+        if starts_chapter and clip.section != "verification":
             content.append(_dialogue(first, min(stop, first+80), "Chapter", _TITLES[clip.section][1]))
         previous = clip.section
         if clip.section == "intro":
             content.append(_dialogue(first, stop, "Jump", "模拟场景 · 固定机载相机"))
+        if starts_chapter and clip.section in {"H06", "H07", "H08"} and not clip.label:
+            content.append(_dialogue(first, min(stop, first+100), "Jump", "仿真控制 · 当前几何观测"))
         if clip.label:
             label = (f"独立变体 · 通道净宽 {clip.label.split()[-2]} 米" if clip.label.startswith("Separate variant")
                      else f"任务摘录 · {clip.label}")
