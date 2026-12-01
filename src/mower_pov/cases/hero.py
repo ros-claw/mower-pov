@@ -49,6 +49,7 @@ class HeroEpisode:
     clip_first: int
     clip_stop: int
     replay: object | None = None
+    continuous: dict | None = None
 
 
 def _run_config(spec, duration, size):
@@ -102,6 +103,14 @@ def _reference_motion(spec):
         boundary_x = points[:, 0].min()
         route.go(boundary_x - .40, route.y, .19, True, "reference-south")
         route.go(boundary_x - .40, y1 + .11, .19, True, "reference-west")
+    elif spec.task == "continuous":
+        # A static reachability witness uses regular lanes with the actors out
+        # of the task area. It neither derives nor scores the executed route.
+        count = int(np.ceil((y1 - y0 - .18) / .25)) + 1
+        for index, y in enumerate(np.linspace(y0 + .05, y1 - .13, count)):
+            start, finish = (x0 + .03, x1 - .03) if index % 2 == 0 else (x1 - .03, x0 + .03)
+            route.go(start, y, .18, False, "reference-align-lane")
+            route.go(finish, y, .27, True, "reference-witness-lane")
     else:
         route.go(x1 + .10, route.y, .20, True, "reference-straight")
     return map_motion(primitive_trace(spec.initial_pose, route.segments, spec.robot), spec.transform)
@@ -163,6 +172,7 @@ def _frames(spec, motion):
         "outside":("outside-arc", 3.35),
         "hose":("hose-bypass", .65),
         "gap":("gap-traverse", -.5),
+        "continuous":("adjacent-return-pass", 1.),
     }.get(spec.task)
     end = int(round(motion.time_s[-1] * 30))
     count = 228 if spec.task == "outside" else 240
@@ -247,7 +257,7 @@ def _actor_margin(spec, trajectory, story):
     return float(lower[location]), float(trajectory.time_s[location[0]])
 
 
-def _ball_entry_responses(spec, replay):
+def _entry_responses(spec, replay):
     entries = tuple(event for event in replay.events if event.kind == "triggered")
     registered = tuple(event.id for event in spec.events)
     if tuple(event.event_id for event in entries) != registered:
@@ -337,6 +347,50 @@ def _event_ledger_agrees(spec, regions, replay):
     return True
 
 
+def _continuous_metrics(spec, grid, recovery, planner, motion, cut_mask, first_cut_times):
+    x, y = np.meshgrid(grid.x_m - spec.transform[0], grid.y_m - spec.transform[1])
+    c, s = np.cos(spec.transform[2]), np.sin(spec.transform[2])
+    local_y = c*y - s*x
+    lawn_y = min(y for region in spec.regions if region.kind == "grass" for _, y in region.polygon_xy_m)
+    edge = grid.target_mask & (local_y < lawn_y + .12 - 1e-9)
+    first = next((item for item in motion.segments if item.label == "flush-edge-pass"), None)
+    returned = next((item for item in motion.segments if item.label == "adjacent-return-pass"), None)
+    edge_area = np.count_nonzero(edge) * grid.resolution_m ** 2
+    short_edge = np.count_nonzero(edge & (first_cut_times <= first.end_s)) if first is not None else 0
+    short_edge *= grid.resolution_m ** 2
+    aisle = [item for item in motion.segments if item.label == "planter-aisle"]
+    max_aisle = max((float(np.max(abs(motion.v_mps[(motion.time_s >= seg.start_s)
+                                                  & (motion.time_s <= seg.end_s)])))
+                    for seg in aisle), default=0.)
+    recovered = recovery.final_cut & ~recovery.primary_cut
+    primary_matches = (recovery.primary_end_s is not None and np.array_equal(
+        (first_cut_times <= recovery.primary_end_s) & grid.target_mask, recovery.primary_cut))
+    return {
+        "primary_completed": recovery.primary_completed,
+        "primary_end_s": recovery.primary_end_s,
+        "primary_fraction": recovery.primary_fraction,
+        "final_fraction": recovery.final_fraction,
+        "primary_largest_residual_m2": recovery.primary_largest_residual_m2,
+        "final_largest_residual_m2": recovery.final_largest_residual_m2,
+        "recovery_added_area_m2": recovery.added_area_m2,
+        "recovered_cell_count": int(recovered.sum()),
+        "primary_lane_ids": recovery.primary_lane_ids,
+        "recovery_lane_ids": recovery.recovery_lane_ids,
+        "prefix_identical": recovery.prefix_identical,
+        "actor_ledger_continuous": recovery.actor_ledger_continuous,
+        "primary_mask_digest": recovery.primary_mask_digest,
+        "primary_mask_matches_cut_history": primary_matches,
+        "final_mask_matches_cut_history": np.array_equal(cut_mask, recovery.final_cut),
+        "first_edge_pass_s": [first.start_s, first.end_s] if first else None,
+        "adjacent_return_pass_s": [returned.start_s, returned.end_s] if returned else None,
+        "locked_edge_area_m2": edge_area,
+        "short_edge_after_first_pass_m2": short_edge,
+        "aisle_speed_max_mps": max_aisle,
+        "aisle_crossed": bool(aisle),
+        **planner.uncovered_areas(cut_mask),
+    }
+
+
 def run_hero(spec, combined_policy="joint"):
     regions = resolve_regions(spec)
     xy0 = np.array([regions.initial_pose[:2]] * 2)
@@ -348,20 +402,29 @@ def run_hero(spec, combined_policy="joint"):
     terrain = _terrain(regions)
     reference, _ = hero_reference(spec, regions, terrain)
     no_plan = False
-    try:
-        plan = _plan(spec, regions, reference, combined_policy)
-    except NoHeroPlan:
-        if spec.expected_outcome != "SAFE_REJECTION" or spec.task not in {"edge", "corner", "outside"}:
-            raise
-        no_plan = True
-        plan = _stopped_rejection(spec)
-    motion = plan.motion
+    recovery = None
     replay = None
-    if spec.mode == "causal-current-truth":
-        from .dynamic import replay_dynamic
+    if spec.task == "continuous":
+        from .continuous_episode import execute_continuous
+        from .continuous_layout import opening_legs
+        from .continuous_planner import ContinuousPlanner
 
-        replay = replay_dynamic(spec, motion, stop_when_complete=spec.task == "combined")
-        motion = replay.motion
+        planner = ContinuousPlanner(spec)
+        recovery = execute_continuous(spec, planner, opening_legs(spec))
+        plan, replay = recovery.plan, recovery.replay
+    else:
+        try:
+            plan = _plan(spec, regions, reference, combined_policy)
+        except NoHeroPlan:
+            if spec.expected_outcome != "SAFE_REJECTION" or spec.task not in {"edge", "corner", "outside"}:
+                raise
+            no_plan = True
+            plan = _stopped_rejection(spec)
+        if spec.mode == "causal-current-truth":
+            from .dynamic import replay_dynamic
+
+            replay = replay_dynamic(spec, plan.motion, stop_when_complete=spec.task == "combined")
+    motion = plan.motion if replay is None else replay.motion
     outcome = (replay.outcome if replay is not None else "SAFE_REJECTION" if no_plan
                else getattr(plan, "outcome", "COMPLETED"))
     config, trajectory = _trajectory(spec, regions, terrain, motion)
@@ -432,6 +495,16 @@ def run_hero(spec, combined_policy="joint"):
           _grass_root_contact(trajectory, roots, cut.root_first_cut_s, radius))
 
     first_fraction = added = outside_before = outside_after = None
+    continuous = None
+    if recovery is not None:
+        continuous = _continuous_metrics(spec, grid, recovery, planner, motion, actual, first_cut_times)
+        check("measured_edge_cut", continuous["locked_edge_area_m2"] > 0.
+              and continuous["short_edge_after_first_pass_m2"] >= continuous["locked_edge_area_m2"] - 1e-9)
+        check("same_causal_prefix_and_actor_history", recovery.prefix_identical and recovery.actor_ledger_continuous)
+        check("recovery_cuts_actual_residual", recovery.added_area_m2 > 0.
+              and continuous["primary_mask_matches_cut_history"] and continuous["final_mask_matches_cut_history"])
+        check("same_yard_aisle_traversed_at_low_speed", continuous["aisle_crossed"]
+              and continuous["aisle_speed_max_mps"] <= .15 + 1e-9)
     if no_plan:
         check("requested_maneuver_refused_without_entry", not np.any(trajectory.v_mps)
               and not np.any(trajectory.omega_radps) and not np.any(trajectory.blade_enabled))
@@ -489,14 +562,16 @@ def run_hero(spec, combined_policy="joint"):
             story.rotor_fraction <= spec.rotor_stop_fraction)
         check("settled_hold_has_no_cutting", not np.any(trajectory.blade_enabled & parked))
         check("registered_actor_events_observed", _event_ledger_agrees(spec, regions, replay))
-        if spec.task in {"crossing", "combined"}:
+        if spec.task in {"crossing", "combined", "continuous"}:
             check("yield_and_recovery_observed", "BRAKE" in replay.mode and "RESUME" in replay.mode)
         elif spec.task == "hold":
             check("hold_never_resumes", "BRAKE" in replay.mode and "RESUME" not in replay.mode)
         if spec.task == "combined":
-            check("each_ball_entry_has_its_own_yield", _ball_entry_responses(spec, replay))
+            check("each_ball_entry_has_its_own_yield", _entry_responses(spec, replay))
+        if spec.task == "continuous":
+            check("each_actor_entry_has_its_own_yield", _entry_responses(spec, replay))
     fault_times = [item.first_violation_s for item in checks if item.first_violation_s is not None]
     verdict = HeroVerdict("VALID", outcome, all(item.status=="PASS" for item in checks),
                           tuple(checks), metrics, clearance, min(fault_times) if fault_times else None,
                           first_fraction, added, outside_before, outside_after)
-    return HeroEpisode(trace, verdict, reference, plan, *_frames(spec, motion), replay)
+    return HeroEpisode(trace, verdict, reference, plan, *_frames(spec, motion), replay, continuous)

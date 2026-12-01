@@ -1,0 +1,127 @@
+{
+  "version": 2,
+  "id": "U01-continuous-lawn",
+  "seed": 20261202,
+  "mode": "causal-current-truth",
+  "units": {"length": "m", "time": "s", "angle": "rad"},
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {"id": "garden-lawn", "kind": "grass", "polygon_xy_m": [[-1.55, 0], [1.55, 0], [1.55, 1.4], [-1.55, 1.4]]},
+    {"id": "garden-target", "kind": "target", "polygon_xy_m": [[-1.55, 0], [1.55, 0], [1.55, 1.4], [-1.55, 1.4]]},
+    {"id": "patio-and-lawn", "kind": "drivable", "polygon_xy_m": [[-3.2, -0.91], [3.7, -0.91], [3.7, 2.41], [-3.2, 2.41]]},
+    {"id": "limestone-patio-south", "kind": "paving", "polygon_xy_m": [[-3.2, -0.91], [3.7, -0.91], [3.7, 0], [-3.2, 0]]},
+    {"id": "limestone-apron-east", "kind": "paving", "polygon_xy_m": [[1.55, 0], [3.7, 0], [3.7, 1.4], [1.55, 1.4]]},
+    {"id": "limestone-apron-west", "kind": "paving", "polygon_xy_m": [[-3.2, 0], [-1.55, 0], [-1.55, 1.4], [-3.2, 1.4]]},
+    {"id": "limestone-walk-north", "kind": "paving", "polygon_xy_m": [[-3.2, 1.4], [3.7, 1.4], [3.7, 2.41], [-3.2, 2.41]]},
+    {"id": "brick-raised-planter-lawn", "kind": "solid", "polygon_xy_m": [[2, 0.96], [2.37, 0.96], [2.37, 1.56], [2, 1.56]]},
+    {"id": "brick-raised-planter-terrace", "kind": "solid", "polygon_xy_m": [[2.91, 0.96], [3.3, 0.96], [3.3, 1.56], [2.91, 1.56]]},
+    {"id": "hose-01-r12", "kind": "solid", "polygon_xy_m": [[-2.48711165, 0.16459142], [-2.27459142, 0.24288835], [-2.28288835, 0.26540858], [-2.49540858, 0.18711165]]},
+    {"id": "hose-keepout-01", "kind": "cutter_forbidden", "polygon_xy_m": [[-2.48711165, 0.16459142], [-2.27459142, 0.24288835], [-2.28288835, 0.26540858], [-2.49540858, 0.18711165]]},
+    {"id": "hose-02-r12", "kind": "solid", "polygon_xy_m": [[-2.30537844, 0.2428234], [-2.1728234, 0.19462156], [-2.16462156, 0.2171766], [-2.2971766, 0.26537844]]},
+    {"id": "hose-keepout-02", "kind": "cutter_forbidden", "polygon_xy_m": [[-2.30537844, 0.2428234], [-2.1728234, 0.19462156], [-2.16462156, 0.2171766], [-2.2971766, 0.26537844]]},
+    {"id": "hose-03-r12", "kind": "solid", "polygon_xy_m": [[-2.18080721, 0.19304865], [-2.05304865, 0.30919279], [-2.06919279, 0.32695135], [-2.19695135, 0.21080721]]},
+    {"id": "hose-keepout-03", "kind": "cutter_forbidden", "polygon_xy_m": [[-2.18080721, 0.19304865], [-2.05304865, 0.30919279], [-2.06919279, 0.32695135], [-2.19695135, 0.21080721]]},
+    {"id": "hose-04-r12", "kind": "solid", "polygon_xy_m": [[-2.07, 0.29302944], [-1.97302944, 0.39], [-1.99, 0.40697056], [-2.08697056, 0.31]]},
+    {"id": "hose-keepout-04", "kind": "cutter_forbidden", "polygon_xy_m": [[-2.07, 0.29302944], [-1.97302944, 0.39], [-1.99, 0.40697056], [-2.08697056, 0.31]]},
+    {"id": "hose-05-r12", "kind": "solid", "polygon_xy_m": [[-1.98095786, 0.37563895], [-1.95063895, 0.50904214], [-1.97404214, 0.51436105], [-2.00436105, 0.38095786]]},
+    {"id": "hose-keepout-05", "kind": "cutter_forbidden", "polygon_xy_m": [[-1.98095786, 0.37563895], [-1.95063895, 0.50904214], [-1.97404214, 0.51436105], [-2.00436105, 0.38095786]]},
+    {"id": "dog-crossing-gate", "kind": "trigger", "polygon_xy_m": [[1.36, 1.24], [1.48, 1.24], [1.48, 1.32], [1.36, 1.32]]},
+    {"id": "hedgehog-approach-gate", "kind": "trigger", "polygon_xy_m": [[-1.51, 0.75], [-1.39, 0.75], [-1.39, 0.83], [-1.51, 0.83]]}
+  ],
+  "transform": [0, 0, 0],
+  "initial_pose": [-1.64, 0.05, 0],
+  "observation": "current_truth_geometry",
+  "task": "continuous",
+  "camera_forward_m": 0.18,
+  "constraints": {
+    "clearance_m": 0.035,
+    "animal_keepout_m": 0.6,
+    "clear_confirm_s": 1,
+    "rotor_stop_fraction": 0.001,
+    "rotor_stop_hold_s": 0.25
+  },
+  "termination": {
+    "max_sim_time_s": 300
+  },
+  "expected": {
+    "min_coverage": 0.995,
+    "max_residual_m2": 0.02,
+    "outcome": "COMPLETED"
+  },
+  "actors": [
+    {
+      "id": "dog",
+      "kind": "dog",
+      "radius_m": 0.52,
+      "initial_xy_m": [
+        -0.64,
+        -2.12
+      ]
+    },
+    {
+      "id": "hedgehog",
+      "kind": "hedgehog",
+      "radius_m": 0.22,
+      "initial_xy_m": [
+        0.57,
+        -1.91
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "dog-crosses",
+      "actor_id": "dog",
+      "trigger_region_id": "dog-crossing-gate",
+      "repeat": false,
+      "waypoints": [
+        {
+          "xy_m": [
+            -0.64,
+            3.18
+          ],
+          "travel_s": 5.2
+        }
+      ]
+    },
+    {
+      "id": "hedgehog-pauses-and-leaves",
+      "actor_id": "hedgehog",
+      "trigger_region_id": "hedgehog-approach-gate",
+      "repeat": false,
+      "waypoints": [
+        {
+          "xy_m": [
+            0.57,
+            0.79
+          ],
+          "travel_s": 3.8
+        },
+        {
+          "xy_m": [
+            0.57,
+            0.79
+          ],
+          "travel_s": 4.2
+        },
+        {
+          "xy_m": [
+            1.7,
+            -2.11
+          ],
+          "travel_s": 4.9
+        }
+      ]
+    }
+  ]
+}

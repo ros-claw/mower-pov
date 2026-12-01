@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "continuous-lawn-v1",
+  "cases": [
+    {
+      "id": "U01-continuous-lawn",
+      "path": "../hero-video-v1/U01-continuous-lawn.json"
+    }
+  ]
+}

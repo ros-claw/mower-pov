@@ -44,6 +44,7 @@ _HERO_FILES = (
     "cases/coverage_v2.py", "cases/reachability.py", "policies/edge_coverage.py",
     "cases/obstacle_heroes.py", "cases/combined_course.py", "cases/observation.py", "cases/dynamic.py",
     "actors/triggers.py", "policies/task_execution.py", "policies/yield_controller.py",
+    "cases/continuous_episode.py", "cases/continuous_layout.py", "cases/continuous_planner.py",
 )
 
 

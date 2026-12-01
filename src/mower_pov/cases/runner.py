@@ -175,14 +175,17 @@ def _run_hero_case(case, directory, policy):
         return
     save_episode(episode.trace, episode.verdict, directory)
     certificate = getattr(episode.plan, "certificate", None)
+    recorded_motion = episode.plan.motion if episode.continuous is None else episode.replay.motion
     write_json(directory/"hero-stage.json", {
         "clip_first": episode.clip_first, "clip_stop": episode.clip_stop,
-        "segments": [asdict(item) for item in episode.plan.motion.segments],
+        "segments": [asdict(item) for item in recorded_motion.segments],
         "primitives": [asdict(item) for item in episode.plan.segments],
         "plan_id": episode.plan.identity, "candidates": episode.plan.considered,
         "safe_candidates": episode.plan.feasible, "reference_witnesses": episode.reference.witness_digests,
         "gap_certificate": None if certificate is None else asdict(certificate),
     })
+    if episode.continuous is not None:
+        write_json(directory/"continuous-course.json", episode.continuous)
     if episode.replay is not None:
         from .dynamic import save_checkpoint
 

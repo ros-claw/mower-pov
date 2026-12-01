@@ -65,7 +65,7 @@ def parse_hero_spec(data) -> HeroSpec:
         raise ValueError("fault references unknown actor")
     if static and (actors or events or faults or constraints.keys() != {"clearance_m"}):
         raise ValueError("static runs cannot have actors, triggered events, or dynamic settings")
-    if data["task"] in {"crossing", "hold", "combined"} and static:
+    if data["task"] in {"crossing", "hold", "combined", "continuous"} and static:
         raise ValueError("this task requires causal execution")
     if data["observation"] != ("known_static_geometry" if static else "current_truth_geometry"):
         raise ValueError("observation provider differs from the execution mode")
