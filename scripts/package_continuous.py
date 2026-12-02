@@ -37,12 +37,13 @@ def _picture_timing(video, frame_count):
     return {"frames":frame_count, "first_s":0, "last_s":float(timestamps[-1]*tick), "fps":30}
 
 
-def _frame_ledgers(root, scratch, film, proof):
+def _frame_ledgers(root, scratch, film, proof=None):
     source_frames = film["source_frames"]
     shards = film["shards"]
     cursor = source_frames[0]
     archive = {}
-    if proof["shards"] != shards[:len(proof["shards"])] or proof["shards"][-1]["stop"] != proof["source_frames"][1]:
+    if proof is not None and (proof["shards"] != shards[:len(proof["shards"])]
+                             or proof["shards"][-1]["stop"] != proof["source_frames"][1]):
         raise ValueError("edge proof does not use the opening frame ledgers of the film")
     for shard in shards:
         first, stop = shard["first"], shard["stop"]

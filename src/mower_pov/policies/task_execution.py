@@ -22,7 +22,7 @@ class TaskProgress:
     nominal_omega_radps: float = 0.
     blade_command: bool = False
     complete: bool = False
-    mode: Literal["MOW", "BYPASS", "TURN", "COMPLETE"] = "BYPASS"
+    mode: Literal["MOW", "BYPASS", "TURN", "DEFERRED", "COMPLETE"] = "BYPASS"
 
 
 @dataclass(frozen=True)

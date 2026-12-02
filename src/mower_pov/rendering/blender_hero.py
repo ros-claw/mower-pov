@@ -227,8 +227,11 @@ def _toy_obstacle(bpy, name, xy, grade, body, trim):
 
 
 def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
+    from .blender_enclosed import make_split_level_deck, make_stone_edging, make_toy_truck
     from .blender_hero_garden import make_garden_edges
 
+    enclosed = next((_ccw(region["polygon_xy_m"]) for region in regions
+                     if region["kind"] == "grass" and region["id"] == "enclosed-lawn"), None)
     grade = float(bundle.terrain.height_m[0, 0])
     rng = np.random.default_rng([bundle.resolved_config.seed, 151])
     turf = material(bpy, "Loam and basal turf", (.105, .160, .038), .91,
@@ -272,15 +275,22 @@ def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
                         surface_noise=(110, .31, .003))
         ochre = material(bpy, "Ochre molded fixture trim", (.57, .292, .061), .38,
                          surface_noise=(105, .24, .003))
+        if enclosed is not None:
+            cedar = _jointed(bpy, "Oil-stained raised planter cedar",
+                             ((.312, .145, .066), (.239, .108, .047), (.068, .046, .025)),
+                             (.49, .078), .0019, .35)
         for name, xy in solids:
             if name == "hose-obstacle" or (
                 name.startswith("hose-") and name.rsplit("-r", 1)[-1].isdigit()
             ):
                 hose.append((name, xy))
+            elif enclosed is not None and name == "toy-blue-truck":
+                make_toy_truck(bpy, xy, grade, blue, ochre)
             elif name.startswith("toy"):
                 _toy_obstacle(bpy, name, xy, grade, blue, ochre)
             else:
-                height = _planter(bpy, name, xy, grade, brick, stone, mulch)
+                wall = cedar if enclosed is not None and name == "brick-raised-planter-island" else brick
+                height = _planter(bpy, name, xy, grade, wall, stone, mulch)
                 plants, flowers = _planter_foliage(xy, grade + height)
                 bed_plants.extend(plants)
                 bed_blooms.extend(flowers)
@@ -292,12 +302,20 @@ def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
     outline = np.asarray([point for region in regions
                           for point in region["polygon_xy_m"]])
     low, high = outline.min(axis=0), outline.max(axis=0)
+    if enclosed is not None:
+        # Place the cottage against the deck. The plantings sit in the paved
+        # yard around the registered lawn, leaving the mowing area clear.
+        low = enclosed.min(axis=0) - [.50, .65]
+        high = enclosed.max(axis=0) + [.30, .56]
 
     def slab(name, xy, height, mat):
         return _flat_surface(bpy, name, xy, height, mat)
 
     foliage = make_garden_edges(bpy, (low[0], high[0], low[1], high[1]), grade,
                                 rng, leaves, assets, ground, concrete, slab)
+    if enclosed is not None:
+        make_stone_edging(bpy, enclosed, grade)
+        make_split_level_deck(bpy, enclosed, grade)
     if bed_plants:
         foliage.append(_foliage(bpy, "Low planting inside masonry", rng, bed_plants, leaves, .14))
         foliage.append(_flowers(bpy, rng, bed_blooms))

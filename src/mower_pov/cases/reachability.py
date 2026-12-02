@@ -92,13 +92,15 @@ def _solid_proof(spec, regions, grid):
     # Every admissible pose contains this chassis disc, independent of yaw.
     # The distance to a solid can decrease by at most one cutter radius from its center to a cut point.
     gap = min(robot.width_m, robot.length_m) / 2 + spec.clearance_m - robot.blade_radius_m
-    solids = tuple(region for region in regions.regions if region.kind == "solid")
-    if gap <= 1e-10 or not solids:
+    forbidden_surfaces = tuple(region for region in regions.regions
+                               if region.kind == "solid" or
+                               (spec.task == "enclosed" and region.kind == "drivable"))
+    if gap <= 1e-10 or not forbidden_surfaces:
         return proven
     row, col = np.nonzero(grid.target_mask)
     points = np.column_stack((grid.x_m[col], grid.y_m[row]))
     ruled_out = np.zeros(len(points), dtype=bool)
-    for shape in solids:
+    for shape in forbidden_surfaces:
         polygon = np.asarray(shape.polygon_xy_m)
         for a, b in zip(polygon, np.roll(polygon, -1, axis=0)):
             direction = b - a

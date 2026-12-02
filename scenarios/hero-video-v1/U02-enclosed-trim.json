@@ -1,0 +1,306 @@
+{
+  "version": 2,
+  "id": "U02-enclosed-trim",
+  "seed": 20261211,
+  "mode": "causal-current-truth",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {
+      "id": "enclosed-lawn",
+      "kind": "grass",
+      "polygon_xy_m": [
+        [
+          -2.4,
+          -1.1
+        ],
+        [
+          2.4,
+          -1.1
+        ],
+        [
+          2.4,
+          1.1
+        ],
+        [
+          -2.4,
+          1.1
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-drive",
+      "kind": "drivable",
+      "polygon_xy_m": [
+        [
+          -2.4,
+          -1.1
+        ],
+        [
+          2.4,
+          -1.1
+        ],
+        [
+          2.4,
+          1.1
+        ],
+        [
+          -2.4,
+          1.1
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-target",
+      "kind": "target",
+      "polygon_xy_m": [
+        [
+          -2.4,
+          -1.1
+        ],
+        [
+          2.4,
+          -1.1
+        ],
+        [
+          2.4,
+          1.1
+        ],
+        [
+          -2.4,
+          1.1
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-paving-north",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -4.4,
+          1.1
+        ],
+        [
+          4.4,
+          1.1
+        ],
+        [
+          4.4,
+          3.3
+        ],
+        [
+          -4.4,
+          3.3
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-paving-south",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -4.4,
+          -2.8
+        ],
+        [
+          4.4,
+          -2.8
+        ],
+        [
+          4.4,
+          -1.1
+        ],
+        [
+          -4.4,
+          -1.1
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-paving-east",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          2.4,
+          -1.1
+        ],
+        [
+          4.4,
+          -1.1
+        ],
+        [
+          4.4,
+          1.1
+        ],
+        [
+          2.4,
+          1.1
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-paving-west",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -4.4,
+          -1.1
+        ],
+        [
+          -2.4,
+          -1.1
+        ],
+        [
+          -2.4,
+          1.1
+        ],
+        [
+          -4.4,
+          1.1
+        ]
+      ]
+    },
+    {
+      "id": "brick-raised-planter-island",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          -1.05,
+          -0.04
+        ],
+        [
+          -0.65,
+          -0.04
+        ],
+        [
+          -0.65,
+          0.28
+        ],
+        [
+          -1.05,
+          0.28
+        ]
+      ]
+    },
+    {
+      "id": "toy-blue-truck",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          0.63,
+          -0.36
+        ],
+        [
+          0.96,
+          -0.36
+        ],
+        [
+          0.96,
+          -0.14
+        ],
+        [
+          0.63,
+          -0.14
+        ]
+      ]
+    },
+    {
+      "id": "dog-crop-trigger",
+      "kind": "trigger",
+      "polygon_xy_m": [
+        [
+          -1.62,
+          0.54
+        ],
+        [
+          -1.49,
+          0.54
+        ],
+        [
+          -1.49,
+          0.66
+        ],
+        [
+          -1.62,
+          0.66
+        ]
+      ]
+    }
+  ],
+  "transform": [
+    0,
+    0,
+    0
+  ],
+  "initial_pose": [
+    -1.9,
+    0.6,
+    0
+  ],
+  "observation": "current_truth_geometry",
+  "task": "enclosed",
+  "camera_forward_m": 0.18,
+  "constraints": {
+    "clearance_m": 0.035,
+    "animal_keepout_m": 0.55,
+    "clear_confirm_s": 1.25,
+    "rotor_stop_fraction": 0.001,
+    "rotor_stop_hold_s": 0.25
+  },
+  "termination": {
+    "max_sim_time_s": 300
+  },
+  "expected": {
+    "min_coverage": 0.6,
+    "outcome": "COMPLETED"
+  },
+  "actors": [
+    {
+      "id": "dog",
+      "kind": "dog",
+      "radius_m": 0.46,
+      "initial_xy_m": [
+        -0.18,
+        2.03
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "dog-crosses-work-row",
+      "actor_id": "dog",
+      "trigger_region_id": "dog-crop-trigger",
+      "repeat": false,
+      "waypoints": [
+        {
+          "xy_m": [
+            -0.18,
+            -2.05
+          ],
+          "travel_s": 5.7
+        },
+        {
+          "xy_m": [
+            -0.18,
+            -3.4
+          ],
+          "travel_s": 1.75
+        }
+      ]
+    }
+  ]
+}

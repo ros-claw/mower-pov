@@ -111,6 +111,10 @@ def _reference_motion(spec):
             start, finish = (x0 + .03, x1 - .03) if index % 2 == 0 else (x1 - .03, x0 + .03)
             route.go(start, y, .18, False, "reference-align-lane")
             route.go(finish, y, .27, True, "reference-witness-lane")
+    elif spec.task == "enclosed":
+        route.go(x1 - .51, route.y, .25, True, "reference-north-work-lane")
+        route.go(x1 - .51, y0 + .48, .16, False, "reference-confined-headland")
+        route.go(x0 + .51, y0 + .48, .25, True, "reference-south-work-lane")
     else:
         route.go(x1 + .10, route.y, .20, True, "reference-straight")
     return map_motion(primitive_trace(spec.initial_pose, route.segments, spec.robot), spec.transform)
@@ -257,7 +261,7 @@ def _actor_margin(spec, trajectory, story):
     return float(lower[location]), float(trajectory.time_s[location[0]])
 
 
-def _entry_responses(spec, replay):
+def _entry_responses(spec, replay, *, minimum_entries=2):
     entries = tuple(event for event in replay.events if event.kind == "triggered")
     registered = tuple(event.id for event in spec.events)
     if tuple(event.event_id for event in entries) != registered:
@@ -277,7 +281,7 @@ def _entry_responses(spec, replay):
         settled = stationary & ~motion.blade_command & (motion.rotor_fraction <= spec.rotor_stop_fraction)
         if as_of < np.flatnonzero(braking)[0] or not np.any(settled & before_resume):
             return False
-    return len(entries) >= 2
+    return len(entries) >= minimum_entries
 
 
 def _event_ledger_agrees(spec, regions, replay):
@@ -404,6 +408,7 @@ def run_hero(spec, combined_policy="joint"):
     no_plan = False
     recovery = None
     replay = None
+    enclosed = None
     if spec.task == "continuous":
         from .continuous_episode import execute_continuous
         from .continuous_layout import opening_legs
@@ -412,6 +417,10 @@ def run_hero(spec, combined_policy="joint"):
         planner = ContinuousPlanner(spec)
         recovery = execute_continuous(spec, planner, opening_legs(spec))
         plan, replay = recovery.plan, recovery.replay
+    elif spec.task == "enclosed":
+        from .enclosed_course import run_enclosed
+
+        plan, replay, enclosed = run_enclosed(spec, regions, reference.grid)
     else:
         try:
             plan = _plan(spec, regions, reference, combined_policy)
@@ -495,7 +504,7 @@ def run_hero(spec, combined_policy="joint"):
           _grass_root_contact(trajectory, roots, cut.root_first_cut_s, radius))
 
     first_fraction = added = outside_before = outside_after = None
-    continuous = None
+    continuous = enclosed
     if recovery is not None:
         continuous = _continuous_metrics(spec, grid, recovery, planner, motion, actual, first_cut_times)
         check("measured_edge_cut", continuous["locked_edge_area_m2"] > 0.
@@ -505,6 +514,17 @@ def run_hero(spec, combined_policy="joint"):
               and continuous["primary_mask_matches_cut_history"] and continuous["final_mask_matches_cut_history"])
         check("same_yard_aisle_traversed_at_low_speed", continuous["aisle_crossed"]
               and continuous["aisle_speed_max_mps"] <= .15 + 1e-9)
+    if enclosed is not None:
+        wheels_on_lawn = np.all(grass_mask(regions, cut.wheel_contact_xy_m))
+        check("entire_chassis_and_wheels_contained", enclosed["travelling_footprint_stayed_in_lawn"]
+              and bool(wheels_on_lawn))
+        check("causal_interruption_recovered", enclosed["prefix_identical"]
+              and enclosed["pending_dynamic_area_m2"] > .1
+              and enclosed["dynamic_recovered_area_m2"] == enclosed["pending_dynamic_area_m2"])
+        check("interior_then_recovery_then_trim", enclosed["reserved_band_cut_before_trim_m2"] == 0.
+              and enclosed["primary_stop_s"] < enclosed["recovery_done_s"] < enclosed["trim_start_s"])
+        check("one_final_perimeter_loop_cuts_all_sides", enclosed["trim_loop_closed"]
+              and all(area > .15 for area in enclosed["new_trim_area_by_side_m2"].values()))
     if no_plan:
         check("requested_maneuver_refused_without_entry", not np.any(trajectory.v_mps)
               and not np.any(trajectory.omega_radps) and not np.any(trajectory.blade_enabled))
@@ -562,14 +582,15 @@ def run_hero(spec, combined_policy="joint"):
             story.rotor_fraction <= spec.rotor_stop_fraction)
         check("settled_hold_has_no_cutting", not np.any(trajectory.blade_enabled & parked))
         check("registered_actor_events_observed", _event_ledger_agrees(spec, regions, replay))
-        if spec.task in {"crossing", "combined", "continuous"}:
+        if spec.task in {"crossing", "combined", "continuous", "enclosed"}:
             check("yield_and_recovery_observed", "BRAKE" in replay.mode and "RESUME" in replay.mode)
         elif spec.task == "hold":
             check("hold_never_resumes", "BRAKE" in replay.mode and "RESUME" not in replay.mode)
         if spec.task == "combined":
             check("each_ball_entry_has_its_own_yield", _entry_responses(spec, replay))
-        if spec.task == "continuous":
-            check("each_actor_entry_has_its_own_yield", _entry_responses(spec, replay))
+        if spec.task in {"continuous", "enclosed"}:
+            check("each_actor_entry_has_its_own_yield",
+                  _entry_responses(spec, replay, minimum_entries=1 if spec.task == "enclosed" else 2))
     fault_times = [item.first_violation_s for item in checks if item.first_violation_s is not None]
     verdict = HeroVerdict("VALID", outcome, all(item.status=="PASS" for item in checks),
                           tuple(checks), metrics, clearance, min(fault_times) if fault_times else None,

@@ -208,8 +208,20 @@ def advance(spec, route, programs, controller, world, action):
 
 
 def _visible_modes(world, safety):
-    task_mode = "REJOIN" if safety.mode == "RESUME" else world.progress.mode
+    task_mode = world.progress.mode
+    if safety.mode == "RESUME" and task_mode != "DEFERRED":
+        task_mode = "REJOIN"
     return (task_mode if safety.mode == "RUN" else safety.mode), task_mode
+
+
+def _defer_interrupted_row(spec, route, progress, safety, observation):
+    """Retain the unfinished work as the safety controller clears the crossing."""
+    if (spec.task == "enclosed" and progress.blade_command and progress.travel > 0.
+            and route[progress.segment_index].label == "interior-dog-row"
+            and safety.mode in {"BRAKE", "WAIT"}
+            and any(actor.id == safety.blocked_by for actor in observation.actor_estimates)):
+        return replace(progress, blade_command=False, mode="DEFERRED")
+    return progress
 
 
 def _settled(spec, world, action):
@@ -301,6 +313,9 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
                 feedback = DriveFeedback(world.v_mps, world.omega_radps, world.rotor_fraction,
                                          world.rotor_quiet_ticks)
                 action, safety = controller.step(observation, world.progress, feedback, safety, tick)
+                progress = _defer_interrupted_row(spec, route, world.progress, safety, observation)
+                if progress is not world.progress:
+                    world = replace(world, progress=progress)
                 actions.append(ActionRecord(tick / WORLD_HZ, action, *_visible_modes(world, safety),
                                             safety.blocked_by))
         records.append((world, action.blade_command, *_visible_modes(world, safety), safety.blocked_by))

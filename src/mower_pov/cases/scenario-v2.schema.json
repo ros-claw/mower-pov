@@ -167,7 +167,8 @@
         "crossing",
         "hold",
         "combined",
-        "continuous"
+        "continuous",
+        "enclosed"
       ]
     },
     "constraints": {

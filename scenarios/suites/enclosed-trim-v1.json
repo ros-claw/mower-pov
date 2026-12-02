@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "enclosed-trim-v1",
+  "cases": [
+    {
+      "id": "U02-enclosed-trim",
+      "path": "../hero-video-v1/U02-enclosed-trim.json"
+    }
+  ]
+}
