@@ -210,7 +210,7 @@
         "max_sim_time_s": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 300
+          "maximum": 450
         }
       },
       "required": [
@@ -399,6 +399,14 @@
       "maximum": 0.4
     }
   },
+  "allOf": [
+    {
+      "if": { "properties": { "task": { "const": "enclosed" } } },
+      "else": {
+        "properties": { "termination": { "properties": { "max_sim_time_s": { "maximum": 300 } } } }
+      }
+    }
+  ],
   "required": [
     "version",
     "id",

@@ -79,13 +79,19 @@ class HeroLife:
 def make_hero_life(bpy, bundle, actors):
     terrain = bundle.terrain
     seed = bundle.resolved_config.seed
+    irregular = any(region["id"] == "enclosed-lawn" and len(region["polygon_xy_m"]) > 4
+                    for region in bundle.manifest["identity"].get("hero_regions", ()))
     replays = []
     for actor in actors:
         track = story_track(bundle, actor["id"])
         if actor["kind"] == "dog":
             replays.append(partial(_apply_dog, make_dog(bpy, seed), terrain, track))
         elif actor["kind"] == "hedgehog":
-            replays.append(partial(_apply_hedgehog, _hedgehog(bpy, seed), terrain, track))
+            hedgehog = _hedgehog(bpy, seed)
+            if irregular:
+                # The native mesh's horizontal radius includes quills and the moving snout.
+                hedgehog[0].scale = (actor["radius_m"] / .225,) * 3
+            replays.append(partial(_apply_hedgehog, hedgehog, terrain, track))
         elif actor["kind"] == "ball":
             replays.append(_rolling_ball(bpy, terrain, track, actor["radius_m"]).apply)
     return HeroLife(tuple(replays))

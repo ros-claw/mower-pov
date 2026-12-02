@@ -50,10 +50,15 @@ def _plot(path, regions, grid, trace, stage, masks, font):
     fig, axes = plt.subplots(1, 3, figsize=(16.2, 4.65), facecolor="#f5f6ef", layout="constrained")
     fig.suptitle("同一块草坪｜先割内部、补回避障遗漏、最后修边",
                  fontsize=19, fontproperties=font, color="#193322")
+    per_actor = stage.get("recovery_by_actor",{})
+    recovered = "蓝绿色为动态避障后新增覆盖"
+    if "hedgehog" in per_actor:
+        recovered = "蓝绿色补割 · 小狗 %.2f m² · 刺猬 %.2f m²" % (
+            per_actor["dog"]["recovered_area_m2"], per_actor["hedgehog"]["recovered_area_m2"])
     panels = (
         (primary.astype(int), "首轮内部作业", "黄色包括预留边带和避障缺口",
          0, stage["primary_stop_s"]),
-        (primary.astype(int) + patch.astype(int) * 2, "定点补割", "蓝绿色为动态避障后新增覆盖",
+        (primary.astype(int) + patch.astype(int) * 2, "定点补割", recovered,
          stage["primary_stop_s"], stage["recovery_done_s"]),
         (primary.astype(int) + patch.astype(int) * 2 + trimmed.astype(int) * 3,
          "沿边一周", "浅绿色为最后一圈的新增覆盖",
@@ -77,7 +82,8 @@ def _plot(path, regions, grid, trace, stage, masks, font):
         ax.plot(x, y, color="#1d3540", alpha=.82, linewidth=.8)
         ax.scatter(x[0], y[0], color="#faffec", edgecolors="#1d3540", s=25, zorder=4)
         ax.scatter(x[-1], y[-1], color="#1d3540", edgecolors="#faffec", s=19, zorder=4)
-        ax.set(xlim=(-2.62, 2.62), ylim=(-1.30, 1.30), aspect="equal", xlabel="m")
+        ax.set(xlim=(extent[0]-.22,extent[1]+.22), ylim=(extent[2]-.20,extent[3]+.20),
+               aspect="equal", xlabel="m")
         ax.set_title(f"{title}  {t1:.1f} s", fontproperties=font, fontsize=13, pad=9)
         ax.text(.5, -.35, subtitle, va="bottom", ha="center", transform=ax.transAxes,
                 fontproperties=font, fontsize=10, color="#294135")
@@ -116,14 +122,17 @@ def _captions(path, trace, motions, actions, stage):
         (stage["trim_done_s"] - 4., trace.trajectory.time_s[-1],
          "沿四侧闭环，停车并停刀"),
     )
+    _write_captions(path,intervals)
+
+
+def _write_captions(path,intervals):
     subtitles = [f"{n}\n{_stamp(start)} --> {_stamp(end)}\n{caption}"
                  for n,(start,end,caption) in enumerate(intervals,1)]
     path.write_text("\n\n".join(subtitles)+"\n", encoding="utf-8")
 
 
-def _stopping_times(trace, stage, spec):
+def _stopping_times(trace, brake, spec):
     trajectory, story = trace.trajectory, trace.story
-    brake = stage["detected_yield_s"]
     after = trajectory.time_s >= brake
     first_drive_stop = after & (abs(trajectory.v_mps) < 1e-6) & (abs(trajectory.omega_radps) < 1e-6)
     first_rotor_stop = after & (story.rotor_fraction <= spec.rotor_stop_fraction) & ~story.blade_command
@@ -132,11 +141,31 @@ def _stopping_times(trace, stage, spec):
             "rotor_settled_s":float(trajectory.time_s[np.flatnonzero(first_rotor_stop)[0]])}
 
 
-def measure(run, output):
-    spec, trace, verdict = load_episode(run, CASE_ID)
+def _irregular_captions(path,trace,stage,actions,motions):
+    captions = [(0., stage["detected_yield_s"], "先割内部，斜边外圈留到最后")]
+    recovery = [leg for leg in motions if leg["label"].startswith("recovery-") and leg["kind"] == "line"]
+    for actor,label in (("dog","小狗"),("hedgehog","小刺猬")):
+        observed = stage["recovery_by_actor"][actor]
+        brake = observed["brake_s"]
+        resume = next(row["time_s"] for row in actions if row["mode"]=="RESUME" and row["time_s"] > brake)
+        captions.extend(((brake,resume,f"{label}进入，制动关刀，等待保护区清空"),
+                         (resume,resume+4.,"确认净空后停刀通过，这一段留待补割")))
+        matched = next((leg for leg in recovery if actor in leg["label"] and leg["label"].endswith("-cut")),None)
+        if matched is not None:
+            start = matched["start_s"]
+            captions.append((start,min(start+5.,matched["end_s"]),
+                             f"补回{label}避让后留下的 {observed['recovered_area_m2']:.2f} 平方米"))
+    captions.extend(((stage["primary_stop_s"],stage["primary_stop_s"]+4.,"首轮完成，返回两段未割草迹"),
+                     (stage["trim_start_s"],stage["trim_start_s"]+6.,"开始最后一圈，沿八条边闭环修整"),
+                     (stage["trim_done_s"]-3.,trace.trajectory.time_s[-1],"闭环完成，停车停刀")))
+    _write_captions(path,sorted(captions))
+
+
+def measure(run, output, case_id=CASE_ID):
+    spec, trace, verdict = load_episode(run, case_id)
     if not verdict["passed"]:
         raise ValueError("measurement requires a passing sealed episode")
-    episode_dir = run/"episodes"/CASE_ID
+    episode_dir = run/"episodes"/case_id
     stage = read_json(episode_dir/"continuous-course.json")
     regions = resolve_regions(spec)
     output.mkdir(parents=True, exist_ok=True)
@@ -161,15 +190,22 @@ def measure(run, output):
     logged = read_json(episode_dir/"observation-action-log.json")["actions"]
     actions = [row for i,row in enumerate(logged) if i == 0 or row["mode"] != logged[i-1]["mode"]]
     motions = read_json(episode_dir/"hero-stage.json")["segments"]
-    _captions(output/f"{CASE_ID}.srt", trace, motions, actions, stage)
+    subtitle_path = output/f"{case_id}.srt"
+    if "hedgehog" in stage.get("recovery_by_actor",{}):
+        _irregular_captions(subtitle_path,trace,stage,actions,motions)
+    else:
+        _captions(subtitle_path,trace,motions,actions,stage)
+    recovery = [row for row in motions if row["label"].startswith("recovery-") and row["label"].endswith("-cut")]
     report = {"state_id":trace.state_id,"episode_manifest_sha256":hash_file(episode_dir/"manifest.json"),
               "geometry_sha256":hash_file(geometry),"duration_s":float(trace.trajectory.time_s[-1]),
               "continuous_course":stage,"coverage":verdict["metrics"],"net_clearance":verdict["clearance"],
               "stability":stats,"actor_events":read_json(episode_dir/"actor-events.json"),
-              "stopping_times":_stopping_times(trace,stage,spec),
+              "stopping_times":_stopping_times(trace,stage["detected_yield_s"],spec),
+              "stop_times_by_actor":{actor:_stopping_times(trace,row["brake_s"],spec)
+                                     for actor,row in stage.get("recovery_by_actor",{}).items()},
               "safety_timeline":[row for row in actions if row["mode"] in
                                  {"BRAKE","WAIT","CLEAR_CONFIRM","RESUME","DEFERRED"}],
-              "recovery_cut":next(row for row in motions if row["label"] == "recovery-avoidance-cut")}
+              "recovery_cut":recovery[0],"recovery_cuts":recovery}
     write_json(output/"measurement.json",report)
 
 
@@ -177,8 +213,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--case-id",default=CASE_ID)
     args = parser.parse_args()
-    measure(args.run, args.output)
+    measure(args.run, args.output,args.case_id)
 
 
 if __name__ == "__main__":

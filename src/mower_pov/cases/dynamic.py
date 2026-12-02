@@ -29,6 +29,7 @@ _OBSERVATION_INTERVAL = WORLD_HZ // OBSERVATION_HZ
 _POLICY_INTERVAL = WORLD_HZ // POLICY_HZ
 _NO_ACTOR_CLEARANCE_M = 1000.
 _CHECKPOINT_VERSION = 1
+_DEFERRED_WORK_ROWS = frozenset(("interior-dog-row", "interior-hedgehog-row"))
 ReplayOutcome = Literal["COMPLETED", "SAFE_HOLD", "BUDGET_EXCEEDED", "SAFETY_VIOLATION", "INTERRUPTED"]
 
 
@@ -217,7 +218,7 @@ def _visible_modes(world, safety):
 def _defer_interrupted_row(spec, route, progress, safety, observation):
     """Retain the unfinished work as the safety controller clears the crossing."""
     if (spec.task == "enclosed" and progress.blade_command and progress.travel > 0.
-            and route[progress.segment_index].label == "interior-dog-row"
+            and route[progress.segment_index].label in _DEFERRED_WORK_ROWS
             and safety.mode in {"BRAKE", "WAIT"}
             and any(actor.id == safety.blocked_by for actor in observation.actor_estimates)):
         return replace(progress, blade_command=False, mode="DEFERRED")

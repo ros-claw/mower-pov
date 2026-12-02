@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "irregular-trim-v1",
+  "cases": [
+    {
+      "id": "U03-irregular-trim",
+      "path": "../hero-video-v1/U03-irregular-trim.json"
+    }
+  ]
+}

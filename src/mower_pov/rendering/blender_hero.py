@@ -227,7 +227,7 @@ def _toy_obstacle(bpy, name, xy, grade, body, trim):
 
 
 def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
-    from .blender_enclosed import make_split_level_deck, make_stone_edging, make_toy_truck
+    from .blender_enclosed import make_angled_flower_beds, make_split_level_deck, make_stone_edging, make_toy_truck
     from .blender_hero_garden import make_garden_edges
 
     enclosed = next((_ccw(region["polygon_xy_m"]) for region in regions
@@ -314,8 +314,13 @@ def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
     foliage = make_garden_edges(bpy, (low[0], high[0], low[1], high[1]), grade,
                                 rng, leaves, assets, ground, concrete, slab)
     if enclosed is not None:
-        make_stone_edging(bpy, enclosed, grade)
+        segmented = len(enclosed) > 4
+        make_stone_edging(bpy, enclosed, grade, segmented=segmented)
         make_split_level_deck(bpy, enclosed, grade)
+        if segmented:
+            corner_flowers = make_angled_flower_beds(bpy, enclosed, grade, rng)
+            if corner_flowers is not None:
+                foliage.append(corner_flowers)
     if bed_plants:
         foliage.append(_foliage(bpy, "Low planting inside masonry", rng, bed_plants, leaves, .14))
         foliage.append(_flowers(bpy, rng, bed_blooms))

@@ -26,7 +26,7 @@ def _match(path, expected):
 
 def _picture_timing(video, frame_count):
     probe = json.loads(subprocess.check_output([
-        "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames", "-show_streams",
+        "ffprobe", "-v", "error", "-threads", "6", "-select_streams", "v:0", "-show_frames", "-show_streams",
         "-show_entries", "stream=time_base:frame=best_effort_timestamp", "-of", "json", str(video),
     ]))
     tick = Fraction(probe["streams"][0]["time_base"])

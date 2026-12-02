@@ -17,14 +17,14 @@ from render_enclosed import CASE_ID
 from review_challenge import _play
 
 
-def package(root, scratch, test_log, source_commit):
+def package(root, scratch, test_log, source_commit, case_id=CASE_ID, notes=None):
     root = root.resolve()
     film = root/"film"
     numeric = root/"numeric"
     measurement = root/"measurement"
     report = read_json(measurement/"measurement.json")
     record = read_json(film/"media-manifest.json")
-    _, episode, verdict = load_episode(numeric, CASE_ID)
+    _, episode, verdict = load_episode(numeric, case_id)
     stage = report["continuous_course"]
     frames = episode.config.frame_count
     if not (verdict["passed"] and (record["episode_state_id"] == report["state_id"] == episode.state_id)
@@ -33,13 +33,13 @@ def package(root, scratch, test_log, source_commit):
             and stage["reserved_band_cut_before_trim_m2"] == 0.
             and stage["dynamic_recovered_area_m2"] == stage["pending_dynamic_area_m2"]):
         raise ValueError("the film, containment, recovery, and edge records do not agree")
-    sealed = numeric/"episodes"/CASE_ID
-    notes = Path("docs/challenge-v1/enclosed-trim.zh-CN.md")
+    sealed = numeric/"episodes"/case_id
+    notes = notes or Path("docs/challenge-v1/enclosed-trim.zh-CN.md")
     source_snapshot = root/"mower-pov-enclosed-source.zip"
     _match(sealed/"manifest.json", report["episode_manifest_sha256"])
     chart = _match(measurement/"coverage-stages.zh-CN.png", report["geometry_sha256"])
     video = _match(film/record["file"],record["sha256"])
-    subtitles = film/f"{CASE_ID}.srt"
+    subtitles = film/f"{case_id}.srt"
     shutil.copyfile(measurement/subtitles.name, subtitles)
     frame_ledgers = _frame_ledgers(root,scratch,record)
     render_source = _code_identity()
@@ -49,7 +49,7 @@ def package(root, scratch, test_log, source_commit):
     subprocess.run(["git","diff","--quiet",source_commit,"--","src"],check=True)
     subprocess.run(["git","archive","--format=zip","--prefix=mower-pov/","--output",
                     str(source_snapshot),source_commit],check=True)
-    perimeter_pair(numeric,scratch,measurement)
+    perimeter_pair(numeric,scratch,measurement,case_id)
 
     playback_log = film/"playback.log"
     presentation = _picture_timing(video, frames)
@@ -70,14 +70,13 @@ def package(root, scratch, test_log, source_commit):
     artifacts = [video, playback_log, film/"media-manifest.json", film/"decode.sha256", film/"ffprobe.json",
                  numeric/"request.json",numeric/"summary.json", measurement/"measurement.json",
                  chart, subtitles, root/"timeline.wav"]
-    for label in ("opening","trim-lap"):
+    for label in ("opening","trim-lap","hedgehog"):
         excerpt = root/label/f"{label}-manifest.json"
         if excerpt.is_file():
             clip = read_json(excerpt)
             first, stop = clip["source_frames"]
-            shard, = (row for row in record["shards"] if row["first"] <= first < stop <= row["stop"])
-            ledger_name = f"frame-ledgers/frames-{shard['first']:06d}-{shard['stop']:06d}/frames.jsonl"
-            rows = [json.loads(line) for line in frame_ledgers[ledger_name].read_text().splitlines()]
+            ledgers = (path for name,path in frame_ledgers.items() if name.endswith("/frames.jsonl"))
+            rows = (json.loads(line) for path in ledgers for line in path.read_text().splitlines())
             expected = {str(row["frame"]):row["files"][f"frame-{row['frame']:06d}.png"] for row in rows
                         if "frame" in row and first <= row["frame"] < stop}
             if (clip["render_bundle_id"] != record["render_bundle_id"]
@@ -101,7 +100,7 @@ def package(root, scratch, test_log, source_commit):
     contents[manifest.name] = manifest
     checksums[manifest.name] = hash_file(manifest)
 
-    archive = root/f"{CASE_ID}.zip"
+    archive = root/f"{case_id}.zip"
     with NamedTemporaryFile(dir=root,suffix=".zip",prefix=".package-",delete=False) as staging:
         temporary = Path(staging.name)
     try:
@@ -119,7 +118,7 @@ def package(root, scratch, test_log, source_commit):
 
     archive_checksum = archive.with_suffix(".zip.sha256")
     archive_checksum.write_text(f"{hash_file(archive)}  {archive.name}\n")
-    index = [f"{CASE_ID} 完整本地交付", f"代码目录  {Path.cwd()}", f"交付包  {archive}",
+    index = [f"{case_id} 完整本地交付", f"代码目录  {Path.cwd()}", f"交付包  {archive}",
              f"交付包校验  {archive_checksum}", "", *(f"{name}  {file}" for name,file in sorted(contents.items()))]
     (root/"delivery-paths.zh-CN.txt").write_text("\n".join(index)+"\n",encoding="utf-8")
     return archive
@@ -131,8 +130,10 @@ def main():
     parser.add_argument("--scratch",type=Path,required=True)
     parser.add_argument("--test-log",type=Path,required=True)
     parser.add_argument("--source-commit",required=True)
+    parser.add_argument("--case-id",default=CASE_ID)
+    parser.add_argument("--notes",type=Path)
     args = parser.parse_args()
-    print(package(args.root,args.scratch,args.test_log,args.source_commit))
+    print(package(args.root,args.scratch,args.test_log,args.source_commit,args.case_id,args.notes))
 
 
 if __name__ == "__main__":

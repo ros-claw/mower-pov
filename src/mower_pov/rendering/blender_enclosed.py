@@ -2,10 +2,10 @@
 
 import numpy as np
 
-from .blender_scene import box, material, mesh_object, tube
+from .blender_scene import _flowers, box, material, mesh_object, tube
 
 
-def make_stone_edging(bpy, lawn, grade):
+def make_stone_edging(bpy, lawn, grade, *, segmented=False):
     """Put a flush, visible mowing boundary along the exterior of the turf."""
     edges = np.roll(lawn, -1, axis=0) - lawn
     outward = np.column_stack((edges[:, 1], -edges[:, 0])) / np.linalg.norm(edges, axis=1)[:, None]
@@ -13,13 +13,78 @@ def make_stone_edging(bpy, lawn, grade):
     miter = (outward + previous) / (1. + np.sum(previous * outward, axis=1)[:, None])
     count = len(lawn)
     faces = [(i, count + i, count + (i + 1) % count, (i + 1) % count) for i in range(count)]
-    for name, rgb, inner, outer, roughness in (
-            ("Shadow at the stone joint", (.054, .048, .036), 0., .013, .94),
-            ("Honed granite edging", (.315, .295, .242), .013, .109, .88),
-    ):
+    layers = [("Shadow at the stone joint", (.054, .048, .036),
+               0., .146 if segmented else .013, .94)]
+    if not segmented:
+        layers.append(("Honed granite edging", (.315, .295, .242), .013, .109, .88))
+    for name, rgb, inner, outer, roughness in layers:
         mat = material(bpy, name, rgb, roughness, surface_noise=(182, .36, .002))
         xy = np.concatenate((lawn + inner * miter, lawn + outer * miter))
-        mesh_object(bpy, name, [(*point, grade + .003) for point in xy], faces, mat)
+        mesh_object(bpy, name, [(*point, grade + (.002 if segmented else .003)) for point in xy], faces, mat)
+    if segmented:
+        _lay_limestone(bpy, lawn + .009 * miter, lawn + .140 * miter, grade)
+
+
+def _lay_limestone(bpy, inner, outer, grade):
+    """Cut physical tile joints and miters into the flush mowing strip."""
+    tiles = ([], [])
+    for i, start in enumerate(inner):
+        j = (i + 1) % len(inner)
+        span = np.linalg.norm(inner[j] - start)
+        count = max(1, int(np.ceil(span / .41)))
+        joint = min(.008 / span, .15 / count)
+        for index in range(count):
+            left = index / count + joint * (.5 if index == 0 else 1.)
+            right = (index + 1) / count - joint * (.5 if index == count - 1 else 1.)
+            corners = (start + left * (inner[j] - start),
+                       outer[i] + left * (outer[j] - outer[i]),
+                       outer[i] + right * (outer[j] - outer[i]),
+                       start + right * (inner[j] - start))
+            tiles[int((index + 2 * i) % 5 in (0, 2))].extend(corners)
+    for points, (name, rgb) in zip(tiles, (
+            ("Pale limestone mowing stones", (.52, .455, .343)),
+            ("Fossil-gray limestone mowing stones", (.34, .316, .273)),
+    ), strict=True):
+        faces = [tuple(range(i, i + 4)) for i in range(0, len(points), 4)]
+        stone = material(bpy, name, rgb, .86, surface_noise=(146, .40, .0023))
+        mesh_object(bpy, name, [(*point, grade + .0035) for point in points], faces, stone)
+
+
+def make_angled_flower_beds(bpy, lawn, grade, rng):
+    """Mark the oblique sides with planted pockets on the paving side."""
+    coping = material(bpy, "Pale weathered sandstone", (.49, .356, .209), .84,
+                      surface_noise=(76, .34, .006))
+    mulch = material(bpy, "Bark between the corner flowers", (.074, .042, .021), .88,
+                     surface_noise=(84, .40, .016))
+    theta = np.linspace(0., -2 * np.pi, 12, endpoint=False)
+    roots = []
+    for i, (start, end) in enumerate(zip(lawn, np.roll(lawn, -1, axis=0), strict=True)):
+        direction = end - start
+        length = np.linalg.norm(direction)
+        tangent = direction / length
+        if np.min(abs(tangent)) < .32:
+            continue
+        outside = np.array((tangent[1], -tangent[0]))
+        center = (start + end) * .5 + .62 * outside
+        half_length = min(.38, .49 * length)
+        ring = np.cos(theta)[:, None] * half_length * tangent + np.sin(theta)[:, None] * .228 * outside
+        rims = np.concatenate((center + ring, center + ring, center + .84 * ring))
+        count = len(ring)
+        wall = [(j, (j+1)%count, count+(j+1)%count, count+j) for j in range(count)]
+        cap = [(count+j, count+(j+1)%count, 2*count+(j+1)%count, 2*count+j)
+               for j in range(count)]
+        heights = [grade + z for z in (.006, .108, .108) for _ in ring]
+        mesh_object(bpy, f"Diagonal flower bed {i + 1} sandstone coping",
+                    [(*xy, z) for xy, z in zip(rims, heights, strict=True)], wall + cap, coping)
+        mesh_object(bpy, f"Diagonal flower bed {i + 1} mulch",
+                    [(*xy, grade + .091) for xy in center + .84 * ring],
+                    [tuple(range(count))], mulch)
+        for j in range(13):
+            root = center + tangent * rng.uniform(-.60, .60) * half_length + outside * rng.uniform(-.10, .10)
+            species = "daisy" if (i + j//3) % 3 else "salvia"
+            height = rng.uniform(.18, .39) if species == "daisy" else rng.uniform(.32, .53)
+            roots.append(((*root, grade + .092), height, species))
+    return _flowers(bpy, rng, roots) if roots else None
 
 
 def make_toy_truck(bpy, footprint, grade, body, trim):

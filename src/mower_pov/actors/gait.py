@@ -6,7 +6,7 @@ from math import floor, sqrt
 import numpy as np
 
 from ..terrain import sample_height
-from .behavior import DOG_TRACK, ActorPose
+from .behavior import DOG_TRACK, ActorPose, SampledTrack
 
 STRIDE_M = .40
 STANCE_FRACTION = .62
@@ -85,18 +85,36 @@ def solve_knee(hip, ankle, spec):
 
 def evaluate_dog(time_s, terrain, track=DOG_TRACK):
     root = track.evaluate(time_s)
-    forward = track.direction
+    sampled = isinstance(track, SampledTrack)
+    forward = np.array([np.cos(root.heading), np.sin(root.heading)]) if sampled else track.direction
     lateral = np.array([-forward[1], forward[0]])
     phase = 2 * np.pi * root.distance / STRIDE_M
     body_z = float(sample_height(terrain, root.xy)) + .007 * root.moving * (1 - np.cos(2 * phase))
-    legs = {}
+    contacts = []
     for spec in DOG_LEGS:
         anchor, lift, planted = _contact_distance(root.distance, spec.phase, track.length)
-        xy = track.start_xy + forward * (anchor + spec.x) + lateral * spec.y
+        if sampled and root.distance > 0.:
+            centre, tangent = track.path_pose(anchor)
+            across = np.array([-tangent[1], tangent[0]])
+            xy = centre + tangent * spec.x + across * spec.y
+        else:
+            xy = track.start_xy + forward * (anchor + spec.x) + lateral * spec.y
         z = float(sample_height(terrain, xy)) + lift
         offset = xy - root.xy
         hip = np.array([spec.x, spec.y * .79, .341])
-        ankle = np.array([offset @ forward, offset @ lateral, z + SOLE_TO_ANKLE_M - body_z])
+        ankle = np.array([offset @ forward, offset @ lateral, z + SOLE_TO_ANKLE_M])
+        if sampled:
+            # Drop the body slightly through a bend to preserve both planted
+            # world contacts and room to bend the fixed-length joints.
+            horizontal = np.linalg.norm(ankle[:2] - hip[:2])
+            reach = spec.upper + spec.lower - .002
+            if horizontal < reach:
+                body_z = min(body_z, ankle[2] - hip[2] + sqrt(reach ** 2 - horizontal ** 2))
+        contacts.append((spec, xy, z, planted, hip, ankle))
+
+    legs = {}
+    for spec, xy, z, planted, hip, ankle in contacts:
+        ankle[2] -= body_z
         knee = solve_knee(hip, ankle, spec)
         legs[spec.name] = LegPose((float(xy[0]), float(xy[1]), z), planted,
                                   tuple(hip), tuple(knee), tuple(ankle))

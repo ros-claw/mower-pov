@@ -12,11 +12,11 @@ from render_challenge import verified_frames
 from render_enclosed import CASE_ID
 
 
-def perimeter_pair(numeric, scratch, output):
-    _, trace, verdict = load_episode(numeric, CASE_ID)
+def perimeter_pair(numeric, scratch, output, case_id=CASE_ID):
+    _, trace, verdict = load_episode(numeric, case_id)
     if not verdict["passed"]:
         raise ValueError("a paired comparison requires a passing run")
-    course = read_json(numeric/"episodes"/CASE_ID/"continuous-course.json")
+    course = read_json(numeric/"episodes"/case_id/"continuous-course.json")
     traj, fps = trace.trajectory, trace.config.render.fps
     start = np.searchsorted(traj.time_s, course["trim_start_s"] - 1e-9)
     position = traj.position_m[start]

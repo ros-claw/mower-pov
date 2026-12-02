@@ -1,6 +1,7 @@
 """Renderer-independent absolute-time actor blocking."""
 
 from dataclasses import dataclass
+from functools import cached_property
 from math import atan2, hypot
 
 import numpy as np
@@ -82,6 +83,24 @@ class SampledTrack:
             moved = int(np.argmax(self.samples[:, 3] > 0))
             first_heading = self.samples[moved, 2]
         return np.array([np.cos(first_heading), np.sin(first_heading)])
+
+    @cached_property
+    def _distance_path(self):
+        keep = np.r_[True, np.diff(self.samples[:, 3]) > 1e-12]
+        path = self.samples[keep, :4].copy().T.copy()
+        if path.shape[1] > 1:
+            path[2, 0] = path[2, 1]
+        path[2] = np.unwrap(path[2])
+        return path
+
+    def path_pose(self, distance_m):
+        """Interpolate a contact along the actual polyline's traveled distance."""
+        x, y, headings, distances = self._distance_path
+        point = np.array([np.interp(distance_m, distances, axis) for axis in (x, y)])
+        heading = np.interp(distance_m, distances, headings)
+        tangent = np.array([np.cos(heading), np.sin(heading)])
+        # Standing and final contacts can extend slightly beyond either endpoint.
+        return point + (distance_m - np.clip(distance_m, 0., distances[-1])) * tangent, tangent
 
     def evaluate(self, time_s):
         x, y, heading, distance, moving = (float(np.interp(time_s, self.times, signal))

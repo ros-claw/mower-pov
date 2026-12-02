@@ -112,8 +112,11 @@ def _reference_motion(spec):
             route.go(start, y, .18, False, "reference-align-lane")
             route.go(finish, y, .27, True, "reference-witness-lane")
     elif spec.task == "enclosed":
-        route.go(x1 - .51, route.y, .25, True, "reference-north-work-lane")
-        route.go(x1 - .51, y0 + .48, .16, False, "reference-confined-headland")
+        drive = next(shape for shape in spec.regions if shape.kind == "drivable")
+        # The angled layout clips the northeast and southeast approaches.
+        east_end = x1 - (1.30 if len(drive.polygon_xy_m) > 4 else .51)
+        route.go(east_end, route.y, .25, True, "reference-north-work-lane")
+        route.go(east_end, y0 + .48, .16, False, "reference-confined-headland")
         route.go(x0 + .51, y0 + .48, .25, True, "reference-south-work-lane")
     else:
         route.go(x1 + .10, route.y, .20, True, "reference-straight")
@@ -516,15 +519,22 @@ def run_hero(spec, combined_policy="joint"):
               and continuous["aisle_speed_max_mps"] <= .15 + 1e-9)
     if enclosed is not None:
         wheels_on_lawn = np.all(grass_mask(regions, cut.wheel_contact_xy_m))
+        angled = len(enclosed["new_trim_area_by_side_m2"]) > 4
+        recovered = enclosed["recovery_by_actor"]
         check("entire_chassis_and_wheels_contained", enclosed["travelling_footprint_stayed_in_lawn"]
               and bool(wheels_on_lawn))
         check("causal_interruption_recovered", enclosed["prefix_identical"]
               and enclosed["pending_dynamic_area_m2"] > .1
               and enclosed["dynamic_recovered_area_m2"] == enclosed["pending_dynamic_area_m2"])
+        if angled:
+            check("each_actor_left_and_recovered_its_own_patch", set(recovered) == {a.id for a in spec.actors}
+                  and all(row["skipped_area_m2"] > .1 and
+                          row["recovered_area_m2"] == row["skipped_area_m2"] for row in recovered.values()))
         check("interior_then_recovery_then_trim", enclosed["reserved_band_cut_before_trim_m2"] == 0.
               and enclosed["primary_stop_s"] < enclosed["recovery_done_s"] < enclosed["trim_start_s"])
+        side_threshold = .015 if angled else .15
         check("one_final_perimeter_loop_cuts_all_sides", enclosed["trim_loop_closed"]
-              and all(area > .15 for area in enclosed["new_trim_area_by_side_m2"].values()))
+              and all(area > side_threshold for area in enclosed["new_trim_area_by_side_m2"].values()))
     if no_plan:
         check("requested_maneuver_refused_without_entry", not np.any(trajectory.v_mps)
               and not np.any(trajectory.omega_radps) and not np.any(trajectory.blade_enabled))
