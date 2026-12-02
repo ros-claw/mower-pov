@@ -1,4 +1,4 @@
-"""Encode the opening 12 seconds from the same verified U02 master frames."""
+"""Encode a contiguous U02 excerpt from the verified master frames."""
 
 import argparse
 from pathlib import Path
@@ -17,11 +17,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("scratch", type=Path)
+    parser.add_argument("--start-frame", default=0, type=int)
+    parser.add_argument("--stop-frame", default=360, type=int)
+    parser.add_argument("--label", default="opening", choices=("opening","trim-lap"))
     args = parser.parse_args()
-    output = args.root/"opening"
+    output = args.root/args.label
     output.mkdir(parents=True, exist_ok=True)
-    frames = tuple(range(360))
-    group, = args.scratch.glob("frames-000000-*")
+    frames = tuple(range(args.start_frame,args.stop_frame))
+    if not frames:
+        parser.error("the excerpt needs a positive frame range")
+    groups = []
+    for folder in args.scratch.glob("frames-*"):
+        _, start, stop = folder.name.split("-")
+        if int(start) <= frames[0] and int(stop) > frames[-1]:
+            groups.append(folder)
+    group, = groups
     ledger = group/"frames.jsonl"
     for _ in range(180):
         records = {entry["frame"]:entry["files"] for entry in _stats(ledger) if "frame" in entry}
@@ -29,17 +39,17 @@ def main():
             break
         time.sleep(5)
     else:
-        raise TimeoutError("the first 12 seconds of the master did not finish")
+        raise TimeoutError("the selected range did not finish rendering")
 
     sources = verified_frames(group, frames)
     request = read_json(group/"request.json")
-    video = output/f"{CASE_ID}-opening.mp4"
+    video = output/f"{CASE_ID}-{args.label}.mp4"
     with TemporaryDirectory(prefix=".opening-",dir=output) as staging:
         for source in sources:
             (Path(staging)/source.name).symlink_to(source.resolve())
         media = _build_media(output,Path(staging),frames,30,PRESETS["continuous"][:2],args.root/"timeline.wav",video)
-    write_json(output/"opening-manifest.json", {
-        "file":video.name, "sha256":hash_file(video), "source_frames":[0,len(frames)],
+    write_json(output/f"{args.label}-manifest.json", {
+        "file":video.name, "sha256":hash_file(video), "source_frames":[frames[0],frames[-1]+1],
         "render_bundle_id":request["identity"]["run_id"], "media":media,
         "source_frame_sha256":{str(frame):records[frame][path.name] for frame,path in zip(frames,sources,strict=True)}
     })

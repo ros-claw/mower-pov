@@ -70,17 +70,21 @@ def package(root, scratch, test_log, source_commit):
     artifacts = [video, playback_log, film/"media-manifest.json", film/"decode.sha256", film/"ffprobe.json",
                  numeric/"request.json",numeric/"summary.json", measurement/"measurement.json",
                  chart, subtitles, root/"timeline.wav"]
-    opening = root/"opening"/"opening-manifest.json"
-    if opening.is_file():
-        clip = read_json(opening)
-        first_ledger = next(path for name,path in frame_ledgers.items() if name.endswith("/frames.jsonl"))
-        rows = [json.loads(line) for line in first_ledger.read_text().splitlines()]
-        expected = {str(row["frame"]):row["files"][f"frame-{row['frame']:06d}.png"] for row in rows
-                    if "frame" in row and 0 <= row["frame"] < clip["source_frames"][1]}
-        if (clip["source_frames"][0] != 0 or clip["render_bundle_id"] != record["render_bundle_id"]
-                or clip["source_frame_sha256"] != expected):
-            raise ValueError("the opening excerpt is not the master film's prefix")
-        artifacts.extend((opening, _match(opening.parent/clip["file"],clip["sha256"])))
+    for label in ("opening","trim-lap"):
+        excerpt = root/label/f"{label}-manifest.json"
+        if excerpt.is_file():
+            clip = read_json(excerpt)
+            first, stop = clip["source_frames"]
+            shard, = (row for row in record["shards"] if row["first"] <= first < stop <= row["stop"])
+            ledger_name = f"frame-ledgers/frames-{shard['first']:06d}-{shard['stop']:06d}/frames.jsonl"
+            rows = [json.loads(line) for line in frame_ledgers[ledger_name].read_text().splitlines()]
+            expected = {str(row["frame"]):row["files"][f"frame-{row['frame']:06d}.png"] for row in rows
+                        if "frame" in row and first <= row["frame"] < stop}
+            if (clip["render_bundle_id"] != record["render_bundle_id"]
+                    or clip["source_frame_sha256"] != expected
+                    or clip["media"]["read_frames"] != stop - first):
+                raise ValueError(f"{label} excerpt does not match its contiguous master frames")
+            artifacts.extend((excerpt, _match(excerpt.parent/clip["file"],clip["sha256"])))
     for name in ("trim-before-after.jpg","trim-before-after.json"):
         path = measurement/name
         if path.is_file():
