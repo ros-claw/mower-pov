@@ -25,15 +25,23 @@ def main():
     replay.camera.data.dof.use_dof = False
     replay.camera.data.lens = 34.
     results.mkdir(parents=True, exist_ok=True)
+    if "inner_perimeter" in stage:
+        edge_camera = (-.88, 1.70, 1.0), (-.88, 1.26, .03)
+        outer = ("outer", *edge_camera,
+                 (("before", stage["inner_start_s"]-1.),
+                  ("after-inner", stage["inner_done_s"]+.25),
+                  ("after", stage["return_start_s"]+22.)))
+    else:
+        outer = ("outer", (-1.68, 1.71, .39), (-.09, 1.03, .035),
+                 (("before", stage["trim_start_s"]-1.), ("after", stage["return_start_s"])))
     shots = (
-        ("outer", (-1.68, 1.71, .39), (-.09, 1.03, .035),
-         stage["trim_start_s"]-1., stage["return_start_s"]),
+        outer,
         ("deferred", (-1.85, -1.46, .40), (-.35, -.78, .04),
-         stage["primary_stop_s"], stage["recovery_done_s"]+.25),
+         (("before", stage["primary_stop_s"]), ("after", stage["recovery_done_s"]+.25))),
     )
     frames = []
-    for name, location, target, before, after in shots:
-        for state, instant in (("before", before), ("after", after)):
+    for name, location, target, moments in shots:
+        for state, instant in moments:
             index = round(instant*replay.scene.render.fps)
             replay.apply(index)
             cam = replay.camera

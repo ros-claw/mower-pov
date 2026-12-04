@@ -27,29 +27,45 @@ def _area(cells, grid):
     return round(np.count_nonzero(cells) * grid.resolution_m**2, 8)
 
 
-def _plot(destination, grid, regions, trace, stage, masks, proven):
+def _phase_windows(stage, final_time):
+    windows = [
+        ("主扫", 0., "primary_stop_s"),
+        ("回访补割", stage["recovery_start_s"], "recovery_done_s"),
+    ]
+    if "inner_perimeter" in stage:
+        windows.append(("障碍补割", stage["obstacle_trim_start_s"], "obstacle_trim_done_s"))
+        windows.append(("第一圈 · 靠内修边", stage["inner_start_s"], "inner_done_s"))
+        windows.append(("第二圈 · 靠外修边", stage["trim_start_s"], "trim_done_s"))
+        windows.append(("停刀返回充电桩", stage["return_start_s"], None))
+    else:
+        windows.append(("内边修边", stage["inner_start_s"], "inner_done_s"))
+        windows.append(("八边闭环与回桩", stage["trim_start_s"], None))
+    return [(label, start, stage[key] if key is not None else final_time)
+            for label, start, key in windows]
+
+
+def _plot(destination, grid, regions, trace, stage, masks, proven, spans):
     font = font_manager.FontProperties(fname="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
     image = np.full(grid.target_mask.shape, 0, np.uint8)
-    image[proven] = 5
+    revised = len(spans) == 6
+    colors = (("#e8bd73", "#466d4d", "#268b99", "#829650", "#83b356", "#c4dd77", "#565e59")
+              if revised else COLORS)
+    phase_colors = tuple(index+1 for index in range(len(spans)-1)) + (len(colors)-2,)
+    image[proven] = len(colors)-1
     extent = (*grid.x_m[[0, -1]], *grid.y_m[[0, -1]])
     half = grid.resolution_m / 2
     extent = tuple(value + sign*half for value, sign in zip(extent, (-1, 1, -1, 1), strict=True))
     times = trace.trajectory.time_s
     points = trace.trajectory.position_m[:, :2]
     dock = stage["dock_pose"][:2]
-    spans = (
-        ("主扫", 0., stage["primary_stop_s"]),
-        ("回访补割", stage["recovery_start_s"], stage["recovery_done_s"]),
-        ("内边修边", stage["inner_start_s"], stage["inner_done_s"]),
-        ("八边闭环与回桩", stage["trim_start_s"], times[-1]),
-    )
-    fig, axes = plt.subplots(2, 2, figsize=(12.6, 9.6), layout="constrained", facecolor="#f4f4ec")
+    fig, axes = plt.subplots(2, 3 if revised else 2, figsize=(15.4, 7.4) if revised else (12.6, 9.6),
+                             layout="constrained", facecolor="#f4f4ec")
     fig.suptitle("U04 · 同一块草坪的累计作业状态", fontsize=20, fontproperties=font, color="#21392b")
     for index, (ax, cut, (title, start, end)) in enumerate(zip(axes.flat, masks, spans, strict=True), 1):
-        image[cut & (image == 0)] = index
+        image[cut & (image == 0)] = phase_colors[index-1]
         ax.set_facecolor("#e4e7df")
         ax.imshow(np.ma.masked_array(image, mask=~grid.target_mask), origin="lower", extent=extent,
-                  interpolation="nearest", cmap=ListedColormap(COLORS), vmin=0, vmax=5)
+                  interpolation="nearest", cmap=ListedColormap(colors), vmin=0, vmax=len(colors)-1)
         for region in regions.regions:
             if region.kind == "drivable":
                 ax.add_patch(Polygon(region.polygon_xy_m, facecolor="none", edgecolor="#456557", lw=1.1))
@@ -57,16 +73,17 @@ def _plot(destination, grid, regions, trace, stage, masks, proven):
                 ax.add_patch(Polygon(region.polygon_xy_m, facecolor="#a88a70", edgecolor="#5d493d", lw=.8))
         active = (times >= start-1e-8) & (times <= end+1e-8)
         ax.plot(*points[active].T, color="#263a42", lw=.85, alpha=.83)
-        if index == 4:
+        if index == len(spans):
             returning = times >= stage["return_start_s"]
             ax.plot(*points[returning].T, color="#46426d", linestyle="--", lw=1.1)
         ax.scatter(*dock, marker="s", c="#31304d", s=25, zorder=5)
         ax.set(xlim=(-4.08, extent[1]+.18), ylim=(extent[2]-.18, extent[3]+.18), aspect="equal",
                xlabel="m", ylabel="m")
         ax.set_title(f"{title} · 累计 {_area(cut, grid):.2f} m²", fontproperties=font, fontsize=14)
-    labels = ("剩余未割", "主扫", "动态缺口回补", "内边新增", "外边新增", "几何已证不可达")
-    fig.legend(handles=[Patch(facecolor=color, label=label) for color, label in zip(COLORS, labels, strict=True)],
-               loc="outside lower center", ncol=6, frameon=False, prop=font)
+    labels = ("剩余未割", "主扫", "动态缺口回补") + (("障碍补割",) if revised else ()) + (
+        "内圈新增" if revised else "内边新增", "外圈新增" if revised else "外边新增", "几何已证不可达")
+    fig.legend(handles=[Patch(facecolor=color, label=label) for color, label in zip(colors, labels, strict=True)],
+               loc="outside lower center", ncol=len(labels), frameon=False, prop=font)
     fig.savefig(destination, dpi=140)
     plt.close(fig)
 
@@ -103,14 +120,15 @@ def measure(run, destination):
     stage = read_json(episode/"continuous-course.json")
     actors, events = _event_times(episode, trace, spec, stage)
     regions = resolve_regions(spec)
-    issue = ("primary_stop_s", "recovery_done_s", "inner_done_s")
+    revised = "inner_perimeter" in stage
+    windows = _phase_windows(stage, trace.trajectory.time_s[-1])
     geometry = destination/"U04-coverage-stages.png"
     results = []
     for resolution in (.01, .005, .002):
         grid = build_target_grid(regions, resolution)
         proven = build_reference(spec, regions, [], resolution).proven_unreachable_mask
-        masks = [swept_target_mask(_truncate(trace.trajectory, stage[step]+1e-9), grid,
-                                   spec.robot.blade_radius_m) for step in issue]
+        masks = [swept_target_mask(_truncate(trace.trajectory, end+1e-9), grid,
+                                   spec.robot.blade_radius_m) for _, _, end in windows[:-1]]
         final = swept_target_mask(trace.trajectory, grid, spec.robot.blade_radius_m)
         masks.append(final)
         if np.any(proven & final):
@@ -118,18 +136,25 @@ def measure(run, destination):
         if resolution == .01:
             if grid.target_id != verdict["metrics"]["target_id"]:
                 raise ValueError("measurement uses a different target")
-            expected = (stage["primary_cut_area_m2"], stage["post_recovery_area_m2"],
-                        stage["final_cut_area_m2"]-stage["outer_added_m2"], stage["final_cut_area_m2"])
+            before_outside = stage["final_cut_area_m2"]-stage["outer_added_m2"]
+            expected = [stage["primary_cut_area_m2"], stage["post_recovery_area_m2"]]
+            if revised:
+                expected.append(stage["post_recovery_area_m2"]+stage["obstacle_trim_added_m2"])
+            expected.extend((before_outside, stage["final_cut_area_m2"]))
+            if revised:
+                expected.append(stage["final_cut_area_m2"])
             np.testing.assert_allclose([_area(item, grid) for item in masks], expected, rtol=0, atol=1e-8)
-            _plot(geometry, grid, regions, trace, stage, masks, proven)
+            _plot(geometry, grid, regions, trace, stage, masks, proven, windows)
         draw = _area(grid.target_mask, grid)
         removed, impossible = _area(final, grid), _area(proven, grid)
         results.append({"resolution_m":resolution, "fixed_target_m2":draw, "first_cut_m2":removed,
                         "fixed_target_coverage":removed/draw, "proved_unreachable_m2":impossible,
                         "remaining_unclassified_m2":_area(grid.target_mask & ~final & ~proven, grid),
                         "reachable_coverage_lower_bound":removed/(draw-impossible),
-                        "trim_inner_m2":_area(masks[2] & ~masks[1], grid),
-                        "trim_outer_m2":_area(final & ~masks[2], grid),
+                        "trim_obstacles_m2":_area(masks[2] & ~masks[1], grid) if revised else 0.,
+                        "trim_inner_m2":_area(masks[3] & ~masks[2], grid) if revised else
+                        _area(masks[2] & ~masks[1], grid),
+                        "trim_outer_m2":_area(final & ~masks[3 if revised else 2], grid),
                         "net_gain_recovery_m2":_area(masks[1] & ~masks[0], grid)})
     margin = float(next(row["detail"] for row in verdict["assertions"]
                         if row["name"] == "continuous_actor_protection").split()[0])

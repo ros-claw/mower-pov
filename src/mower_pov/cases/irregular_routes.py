@@ -278,17 +278,17 @@ def recovery_legs(spec, pose, grid, pending_by_actor):
     return tuple(route.segments)
 
 
-def edge_legs(spec, pose):
+def edge_legs(spec, pose, *, inset_m=_EDGE_INSET_M, fillet_radius_m=_FILLET_RADIUS_M):
     """Join a tangent through two arcs and trace one complete eight-sided lap."""
     course = _Course(spec)
     route = RouteBuilder(pose)
     normals, tangents = course.normals, course.tangents
-    face_offsets = course.offset + _EDGE_INSET_M
+    face_offsets = course.offset + inset_m
     joints = np.array([np.linalg.solve(normals[[i - 1, i]], face_offsets[[i - 1, i]])
                        for i in range(len(normals))])
     angles = np.arctan2(tangents[:, 1], tangents[:, 0])
     turns = (angles - np.roll(angles, 1)) % (2 * pi)
-    setbacks = _FILLET_RADIUS_M * np.tan(.5 * turns)
+    setbacks = fillet_radius_m * np.tan(.5 * turns)
     incoming = joints - setbacks[:, None] * np.roll(tangents, 1, axis=0)
     outgoing = joints + setbacks[:, None] * tangents
     if np.any(np.sum((np.roll(incoming, -1, axis=0) - outgoing) * tangents, axis=1) <= .005):
@@ -327,6 +327,6 @@ def edge_legs(spec, pose):
         edge = (north + step) % len(normals)
         corner = (edge + 1) % len(normals)
         route.go(*incoming[corner], _FLOW_SPEED_MPS, True, f"trim-edge-{edge + 1:02}")
-        route.arc(_FILLET_RADIUS_M, turns[corner], f"trim-corner-{corner + 1:02}")
+        route.arc(fillet_radius_m, turns[corner], f"trim-corner-{corner + 1:02}")
     route.go(*start, _FLOW_SPEED_MPS, True, "trim-close")
     return tuple(route.segments)

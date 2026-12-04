@@ -49,6 +49,25 @@ def _cut_lawn_clearance(motion,lawn,spec):
     return min(results,key=lambda row:row.lower_bound_m)
 
 
+def _perimeter(motion, legs, grid, distances, before, radius):
+    labels = {leg.label for leg in legs if leg.blade_command}
+    pieces = [piece for piece in motion.segments if piece.label in labels]
+    start, end = pieces[0].start_s, pieces[-1].end_s
+    a, b = (round(time*WORLD_HZ) for time in (start, end))
+    orbit = motion.xy[a:b+1]
+    closed = (np.linalg.norm(orbit[-1]-orbit[0]) < .002
+              and abs(abs(motion.yaw[b]-motion.yaw[a])-2*np.pi) < .02)
+    after = _cut_until(motion, end, grid, radius)
+    new = after & ~before
+    side = np.argmin(distances, axis=0)
+    return {
+        "start_s":start, "end_s":end, "closed":bool(closed),
+        "length_m":float(np.linalg.norm(np.diff(orbit, axis=0), axis=1).sum()),
+        "added_area_m2":_area(new, grid),
+        "by_side_m2":{f"side-{i+1:02}":_area(new & (side == i), grid) for i in range(len(distances))},
+    }, after
+
+
 def run_product(spec,regions,grid):
     radius = spec.robot.blade_radius_m
     depart = departure_legs(spec)
@@ -79,12 +98,14 @@ def run_product(spec,regions,grid):
     patch = product_routes.recovery_legs(spec,end_pose,grid,pending) if allowed else ()
     patch_trace = primitive_trace(end_pose,patch,spec.robot)
     planned_cut = frozen | swept_target_mask(patch_trace,grid,radius)
-    inner = product_routes.inner_trim_legs(spec,_pose(patch_trace),grid,planned_cut)
-    through_inner = primitive_trace(end_pose,(*patch,*inner),spec.robot)
+    obstacle = product_routes.inner_trim_legs(spec,_pose(patch_trace),grid,planned_cut)
+    through_obstacle = primitive_trace(end_pose,(*patch,*obstacle),spec.robot)
+    inner = product_routes.inner_perimeter_legs(spec, _pose(through_obstacle))
+    through_inner = primitive_trace(end_pose,(*patch,*obstacle,*inner),spec.robot)
     outer = product_routes.edge_legs(spec,_pose(through_inner))
-    through_outer = primitive_trace(end_pose,(*patch,*inner,*outer),spec.robot)
+    through_outer = primitive_trace(end_pose,(*patch,*obstacle,*inner,*outer),spec.robot)
     dock = return_legs(spec,_pose(through_outer))
-    phases = (*patch,*inner,*outer,*dock)
+    phases = (*patch,*obstacle,*inner,*outer,*dock)
     suffix = primitive_trace(end_pose,phases,spec.robot)
     unified_nominal = _append_recovery(nominal,suffix)
     replay = replay_dynamic(spec,unified_nominal,stop_when_complete=True,hedgehog_detour=detour)
@@ -93,26 +114,21 @@ def run_product(spec,regions,grid):
 
     motion = replay.motion
     recovery_pieces = [item for item in motion.segments if item.label.startswith("recovery-")]
-    inner_pieces = [item for item in motion.segments if item.label.startswith("inner-trim-")]
-    edge_labels = {item.label for item in outer if item.blade_command}
-    loop = [item for item in motion.segments if item.label in edge_labels]
-    if not inner_pieces or not loop:
-        raise NoHeroPlan("both trims need executed cutting stages")
+    obstacle_pieces = [item for item in motion.segments if item.label.startswith("inner-trim-")]
     recover_end = max((item.end_s for item in recovery_pieces), default=primary_stop)
-    inner_start,inner_done = inner_pieces[0].start_s,inner_pieces[-1].end_s
-    outer_start,outer_done = loop[0].start_s,loop[-1].end_s
+    obstacle_start = obstacle_pieces[0].start_s if obstacle_pieces else recover_end
+    obstacle_done = obstacle_pieces[-1].end_s if obstacle_pieces else recover_end
     recovered = _cut_until(motion,recover_end,grid,radius)
-    internally_trimmed = _cut_until(motion,inner_done,grid,radius)
+    around_obstacles = _cut_until(motion,obstacle_done,grid,radius)
+    first_lap, inside_cut = _perimeter(motion, inner, grid, distances, around_obstacles, radius)
+    second_lap, outside_cut = _perimeter(motion, outer, grid, distances, inside_cut, radius)
+    inner_start,inner_done = first_lap["start_s"],first_lap["end_s"]
+    outer_start,outer_done = second_lap["start_s"],second_lap["end_s"]
     final_cut = swept_target_mask(motion,grid,radius)
     related = next(row for row in replay.events if row.kind == "completed" and row.actor_id == event.actor_id)
     other_jobs_during_hold = bool(np.any((motion.time_s > event.time_s) & (motion.time_s < related.time_s)
                                        & motion.cut_enabled))
     body_cut = _cut_lawn_clearance(motion,lawn,spec)
-    a,b = (round(x*WORLD_HZ) for x in (outer_start,outer_done))
-    orbit = motion.xy[a:b+1]
-    closed = np.linalg.norm(orbit[-1]-orbit[0]) < .002 and abs(abs(motion.yaw[b]-motion.yaw[a])-2*np.pi)<.02
-    side = np.argmin(distances,axis=0)
-    outer_delta = final_cut & ~internally_trimmed
     return_start = next(item.start_s for item in motion.segments if item.label.startswith("return-"))
     docking = dock_measurement(spec,motion)
     stats = {
@@ -120,23 +136,27 @@ def run_product(spec,regions,grid):
         "undock_s":next(item.start_s for item in motion.segments if item.label=="undock-reverse"),
         "work_start_s":next(item.start_s for item in motion.segments if item.label=="interior-dog-row"),
         "primary_stop_s":primary_stop,"recovery_start_s":recovery_pieces[0].start_s if recovery_pieces else None,
-        "recovery_done_s":recover_end,"inner_start_s":inner_start,"inner_done_s":inner_done,
+        "recovery_done_s":recover_end,
+        "obstacle_trim_start_s":obstacle_start,"obstacle_trim_done_s":obstacle_done,
+        "inner_start_s":inner_start,"inner_done_s":inner_done,
         "trim_start_s":outer_start,"trim_done_s":outer_done,"return_start_s":return_start,
         "deferral":asdict(event),"still_occupied_when_departed":event.time_s < related.time_s,
         "other_cut_while_actor_still_present":other_jobs_during_hold,"hedgehog_exit_s":related.time_s,
         "revisit_observation_clear":allowed,"pending_dynamic_area_m2":_area(pending,grid),
         "dynamic_recovered_area_m2":_area(pending & recovered,grid),
         "primary_cut_area_m2":_area(frozen,grid),"post_recovery_area_m2":_area(recovered,grid),
-        "inner_added_m2":_area(internally_trimmed & ~recovered,grid),
-        "outer_added_m2":_area(outer_delta,grid),"final_cut_area_m2":_area(final_cut,grid),
+        "obstacle_trim_added_m2":_area(around_obstacles & ~recovered,grid),
+        "inner_added_m2":first_lap["added_area_m2"],
+        "outer_added_m2":second_lap["added_area_m2"],"final_cut_area_m2":_area(final_cut,grid),
         "reserved_band_m":RESERVED_BAND_M,"reserved_band_area_m2":_area(reserved,grid),
-        "reserved_band_cut_before_trim_m2":_area(reserved & internally_trimmed,grid),
+        "reserved_band_cut_before_trim_m2":_area(reserved & around_obstacles,grid),
         "prefix_identical":_prefix_identical(probe,replay,primary_stop) and probe.deferrals == replay.deferrals,
         "travelling_footprint_stayed_in_lawn_while_cutting":body_cut.safe,
         "cutting_lawn_clearance_m":body_cut.lower_bound_m,
-        "trim_loop_closed":bool(closed),"trim_loop_length_m":float(np.linalg.norm(np.diff(orbit,axis=0),axis=1).sum()),
-        "outer_trim_by_side_m2":{f"side-{i+1:02}":_area(outer_delta & reserved & (side==i),grid)
-                                 for i in range(len(distances))},
+        "inner_perimeter":first_lap,"outer_perimeter":second_lap,
+        "trim_loop_closed":second_lap["closed"],"trim_loop_length_m":second_lap["length_m"],
+        "outer_trim_by_side_m2":second_lap["by_side_m2"],
+        "after_outer_trim_mower_blade_off":bool(np.array_equal(outside_cut, final_cut)),
         "return_to_contact_s":docking["charging_start_s"]-return_start if docking["contact"] else None,
         "docking":docking,
     }

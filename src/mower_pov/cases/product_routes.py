@@ -13,6 +13,7 @@ from .regions import resolve_regions
 
 
 WORK_START = (-2., .88, 0.)
+INNER_PERIMETER_INSET_M = .420
 
 
 def lawn_spec(spec):
@@ -145,6 +146,13 @@ def inner_trim_legs(spec, pose, grid, cut):
         pose = (*motion.xy[-1],motion.yaw[-1])
         remainder &= ~cells
     return tuple(selected)
+
+
+def inner_perimeter_legs(spec, pose):
+    """Mow the inner side of the same lawn boundary before the outside lap."""
+    legs = irregular_routes.edge_legs(lawn_spec(spec), pose, inset_m=INNER_PERIMETER_INSET_M,
+                                     fillet_radius_m=.47)
+    return tuple(replace(leg, label=leg.label.replace("trim-", "inner-perimeter-", 1)) for leg in legs)
 
 
 def edge_legs(spec, pose):

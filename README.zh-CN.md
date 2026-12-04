@@ -42,6 +42,7 @@ uv pip install --no-deps -e .
 ## 复现作业与成片
 
 - [U04 完整任务](docs/challenge-v1/product-mission.zh-CN.md)，包含出桩、动物让行、延期缺口回补、内外修边、回桩与庭院全景。
+- [U04 原速双圈修边版](docs/challenge-v1/product-mission-realtime.zh-CN.md)，沿同一条外缘修两圈，右上角显示当帧位置、轨迹和已割面积。
 - [104 秒成片制作流程](docs/dynamic-production.md#割草作业区成片)，包括作业缓存、Blender/Cycles 渲染、断点恢复与音轨合成。
 - [一期复现证据](evidence/v0.1/reproduction.md)，说明如何从成片与对照提交重建作业缓存并比较覆盖。
 - [40 秒动态后院重放](docs/dynamic-production.md)，单独展示小狗横穿与刺猬等待。

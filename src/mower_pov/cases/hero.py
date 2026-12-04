@@ -540,11 +540,15 @@ def run_hero(spec, combined_policy="joint"):
               and product["other_cut_while_actor_still_present"] and product["prefix_identical"])
         check("deferred_patch_recovered",product["pending_dynamic_area_m2"] > 0.
               and product["dynamic_recovered_area_m2"] >= .90*product["pending_dynamic_area_m2"])
-        check("separate_positive_inner_and_outer_trim",product["inner_added_m2"] > .02
-              and product["outer_added_m2"] > .5 and product["trim_loop_closed"]
+        check("two_distinct_closed_perimeter_passes",product["inner_added_m2"] > .10
+              and product["outer_added_m2"] > .5
+              and product["inner_perimeter"]["closed"] and product["outer_perimeter"]["closed"]
               and all(area > .015 for area in product["outer_trim_by_side_m2"].values())
+              and all(area > .004 for area in product["inner_perimeter"]["by_side_m2"].values())
               and product["reserved_band_cut_before_trim_m2"] == 0.
-              and product["recovery_done_s"] <= product["inner_start_s"] < product["inner_done_s"]
+              and product["after_outer_trim_mower_blade_off"]
+              and product["recovery_done_s"] <= product["obstacle_trim_done_s"]
+              <= product["inner_start_s"] < product["inner_done_s"]
               <= product["trim_start_s"] < product["trim_done_s"] <= product["return_start_s"])
         check("measured_dock_contact_with_blade_off",product["docking"]["contact"]
               and product["docking"]["blade_fully_stopped_before_dock"])

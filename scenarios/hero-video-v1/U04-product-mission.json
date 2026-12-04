@@ -458,7 +458,7 @@
     "rotor_stop_hold_s": 0.25
   },
   "termination": {
-    "max_sim_time_s": 590
+    "max_sim_time_s": 700
   },
   "expected": {
     "min_coverage": 0.8,

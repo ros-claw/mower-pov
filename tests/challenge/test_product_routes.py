@@ -107,3 +107,33 @@ def test_recovery_stays_tangent_beside_the_toy(product, primary):
     patch = primitive_trace(pose,recovery_legs(product,pose,grid,pending),product.robot)
     _certify(spec,patch)
     assert np.all(swept_target_mask(patch,grid,.14)[pending])
+
+
+def test_first_perimeter_is_a_separate_inner_lap(product):
+    from mower_pov.cases.product_routes import edge_legs, inner_perimeter_legs, lawn_spec
+
+    start = (1.30, .03, np.pi/2)
+    spec = lawn_spec(product)
+    regions = resolve_regions(spec)
+    grid = build_target_grid(regions, .01)
+    inner = primitive_trace(start, inner_perimeter_legs(product, start), product.robot)
+    outer = primitive_trace(_pose(inner), edge_legs(product,_pose(inner)), product.robot)
+    _certify(spec, inner)
+    _certify(spec, outer)
+
+    def lap(motion, close):
+        first = next(leg for leg in motion.segments if leg.label.endswith("edge-06"))
+        last = next(leg for leg in motion.segments if leg.label == close)
+        a,b = (round(t*240) for t in (first.start_s,last.end_s))
+        assert np.linalg.norm(motion.xy[a]-motion.xy[b]) < .002
+        assert abs(abs(motion.yaw[b]-motion.yaw[a])-2*np.pi) < .002
+        return motion.xy[a:b+1]
+
+    inner_xy = lap(inner,"inner-perimeter-close")
+    outer_xy = lap(outer,"trim-close")
+    assert inner_xy[:, 1].max() < outer_xy[:, 1].max() - .10
+    assert inner_xy[:, 1].min() > outer_xy[:, 1].min() + .10
+    cut_in = swept_target_mask(inner,grid,.14)
+    cut_out = swept_target_mask(outer,grid,.14)
+    assert np.count_nonzero(cut_in & ~cut_out) > 3000
+    assert np.count_nonzero(cut_out & ~cut_in) > 10000

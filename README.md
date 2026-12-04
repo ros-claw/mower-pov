@@ -42,6 +42,7 @@ Both policies completed 24 cases and safely rejected six cases with an independe
 ## Reproduce the work and the film
 
 - [U04 product mission](docs/challenge-v1/product-mission.zh-CN.md) for undocking, animal yielding, deferred mowing, two trim passes, autonomous docking, and the closing yard reveal (Chinese).
+- [U04 original-speed double-perimeter edition](docs/challenge-v1/product-mission-realtime.zh-CN.md) with two loops along the lawn boundary and a per-frame mission map (Chinese).
 - [104-second production recipe](docs/dynamic-production.md#割草作业区成片) for the immutable work cache, Blender/Cycles rendering, rendering resume, and audio.
 - [Reproduction notes](evidence/v0.1/reproduction.md) for rebuilding the work bundles from the film and baseline commits and comparing coverage.
 - [Dynamic backyard replay](docs/dynamic-production.md) for the separate 40-second scene with a crossing dog and a waiting hedgehog.
