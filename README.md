@@ -41,6 +41,7 @@ Both policies completed 24 cases and safely rejected six cases with an independe
 
 ## Reproduce the work and the film
 
+- [U05 coverage-first product mission](docs/challenge-v1/efficient-product-mission.zh-CN.md) for dock-aligned lawn entry, parallel passes, and fixed-clock animal encounters (Chinese).
 - [U04 product mission](docs/challenge-v1/product-mission.zh-CN.md) for undocking, animal yielding, deferred mowing, two trim passes, autonomous docking, and the closing yard reveal (Chinese).
 - [U04 original-speed double-perimeter edition](docs/challenge-v1/product-mission-realtime.zh-CN.md) with two loops along the lawn boundary and a per-frame mission map (Chinese).
 - [104-second production recipe](docs/dynamic-production.md#割草作业区成片) for the immutable work cache, Blender/Cycles rendering, rendering resume, and audio.

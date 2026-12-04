@@ -52,7 +52,7 @@ class Preview:
     stop: int
 
 
-def _previews(stage, frame_count):
+def _previews(stage, frame_count, brakes=None):
     docking = stage["docking"]
     windows = (
         ("first-perimeter", stage["inner_start_s"] + 4),
@@ -60,6 +60,10 @@ def _previews(stage, frame_count):
         ("dock-contact", docking["charging_start_s"] - 1.5),
         ("yard-reveal", docking["reveal_start_s"] + 4),
     )
+    if stage.get("strategy") == "coverage-first-parallel":
+        encounters = tuple((actor+"-yield", time+.9) for actor,time in (brakes or {}).items()
+                           if actor in {"dog", "hedgehog"})
+        windows = (("first-cut", stage["work_start_s"]+.8), *encounters, *windows)
     return tuple(Preview(tag, max(0, round((second - 1.5) * FPS)),
                          min(frame_count, round((second + 1.5) * FPS)))
                  for tag, second in windows)
@@ -102,10 +106,10 @@ def _render_shards(bundle, scratch, blender, shards):
 
 
 def _prepare(args):
-    episode = args.run / "episodes" / CASE_ID
-    spec, trace, verdict = load_episode(args.run, CASE_ID)
+    episode = args.run / "episodes" / args.case_id
+    spec, trace, verdict = load_episode(args.run, args.case_id)
     if not verdict["passed"] or trace.trajectory is None or trace.config.render.fps != FPS:
-        raise ValueError("film requires a passing 30 fps U04 mission")
+        raise ValueError("film requires a passing 30 fps product mission")
     if any(path.resolve().is_relative_to(episode.resolve()) for path in (args.output, args.scratch)):
         raise ValueError("render output must be outside the sealed episode directory")
     stage = read_json(episode / "continuous-course.json")
@@ -117,7 +121,9 @@ def _prepare(args):
 
 def _render_stage(args, trace, stage, bundle):
     frame_count = trace.config.frame_count
-    previews = _previews(stage, frame_count)
+    brakes = (_actor_brakes(args.run/"episodes"/args.case_id)
+              if stage.get("strategy") == "coverage-first-parallel" else None)
+    previews = _previews(stage, frame_count, brakes)
     devices = tuple(map(int, args.gpus.split(",")))
     shards = _shards(frame_count, devices, [(row.first, row.stop) for row in previews])
     args.scratch.mkdir(parents=True, exist_ok=True)
@@ -340,20 +346,25 @@ def _timeline(output, bundle):
     return wav, info
 
 
-def _chapter_cues(episode, stage, frame_count):
+def _actor_brakes(episode):
     actions = read_json(episode / "observation-action-log.json")["actions"]
     brake = {}
     for row in actions:
         if row["mode"] == "BRAKE":
             brake.setdefault(row["blocked_by"], row["time_s"])
+    return brake
+
+
+def _chapter_cues(episode, stage, frame_count):
+    brake = _actor_brakes(episode)
     docking = stage["docking"]
     times = (
         (0, "待命"),
         (stage["undock_s"], "驶离充电桩"),
-        (stage["work_start_s"], "内区条带割草"),
+        (stage["work_start_s"], "开始平行弓字割草"),
         (brake.get("dog"), "小狗横穿，停车等待"),
         (brake.get("hedgehog"), "检测到刺猬，停车等待"),
-        (stage["deferral"]["time_s"], "撤离并暂缓受阻区域"),
+        (stage.get("deferral", {}).get("time_s"), "撤离并暂缓受阻区域"),
         (stage.get("recovery_start_s"), "回访并补割"),
         (stage.get("obstacle_trim_start_s"), "修整障碍物周边"),
         (stage["inner_start_s"], "第一圈修边"),
@@ -416,7 +427,7 @@ def _encode_stage(args, episode, trace, stage, bundle):
         previews = {}
         for row, images in zip(windows, sources, strict=True):
             print(f"Encoding {row.tag} [{row.first}, {row.stop})", flush=True)
-            destination = args.output / "preview" / f"U04-{row.tag}.mp4"
+            destination = args.output / "preview" / f"{args.case_id.split('-', 1)[0]}-{row.tag}.mp4"
             previews[row.tag] = _encode_window(destination, images, row.first, row.stop, wav, hud=args.hud)
         write_json(args.output / "preview" / "preview-manifest.json", {
             "state_id": trace.state_id, "render_bundle_id": bundle.name, "hud": hud, "previews": previews,
@@ -427,7 +438,8 @@ def _encode_stage(args, episode, trace, stage, bundle):
     sources = _source_frames(args.scratch, plan, 0, count)
     ledgers = _copy_ledgers(args.output, args.scratch, plan, sources)
     wav, timeline = _timeline(args.output, bundle)
-    destination = args.output / "film" / FILM_NAME
+    product_name = "U05-弓字高效割草-原速.mp4" if args.case_id == "U05-efficient-mission" else FILM_NAME
+    destination = args.output / "film" / product_name
     cues = _chapter_cues(episode, stage, count)
     print(f"Encoding and checking {destination}", flush=True)
     media = _encode_window(destination, sources, 0, count, wav, hud=args.hud, cues=cues)
@@ -450,6 +462,7 @@ def main(argv=None):
     for option in ("run", "output", "scratch"):
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--blender", type=Path)
+    parser.add_argument("--case-id", default=CASE_ID)
     parser.add_argument("--stage", choices=("render", "encode", "preview"), required=True)
     parser.add_argument("--gpus", default=DEFAULT_GPUS,
                         help="GPU indices, with repeated indices assigning multiple workers")

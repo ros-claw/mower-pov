@@ -2,11 +2,12 @@
 
 from importlib.resources import files
 import json
+from math import ceil
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from .contracts_v2 import ActorSpec, ActorWaypoint, BASE_ROBOT, EventSpec, HeroSpec
+from .contracts_v2 import ActorSpec, ActorWaypoint, BASE_ROBOT, EventSpec, HeroSpec, WORLD_HZ
 from .contracts_v2 import ObservationFault, RegionShape, hero_identity_data
 from .schema import read_json
 
@@ -46,17 +47,34 @@ def parse_hero_spec(data) -> HeroSpec:
                    for row in data["actors"])
     _require_unique(actors, "actor")
     events = tuple(EventSpec(
-        event["actor_id"], event["trigger_region_id"], event.get("id", f"event-{index + 1}"),
+        event["actor_id"], event.get("trigger_region_id"), event.get("id", f"event-{index + 1}"),
         tuple(ActorWaypoint(_point(node["xy_m"]), float(node["travel_s"]))
               for node in event.get("waypoints", ())), event.get("repeat", False),
+        float(event["start_s"]) if "start_s" in event else None,
     ) for index, event in enumerate(data["events"]))
     _require_unique(events, "event")
-    if any(e.actor_id not in {a.id for a in actors} or e.trigger_region_id not in {r.id for r in regions}
+    if any(e.actor_id not in {a.id for a in actors} or
+           e.trigger_region_id is not None and e.trigger_region_id not in {r.id for r in regions}
            for e in events):
         raise ValueError("event references unknown actor or region")
     static = data["mode"] == "offline_plan_replay"
     constraints = data["constraints"]
     duration = int(data["termination"]["max_sim_time_s"])
+    for actor in actors:
+        programs = tuple(event for event in events if event.actor_id == actor.id)
+        scheduled = [event for event in programs if event.start_s is not None]
+        if not scheduled:
+            continue
+        if len(scheduled) != len(programs) or any(event.repeat for event in scheduled):
+            raise ValueError("a clock-driven actor requires exclusively nonrepeating time events")
+        previous_end = -1
+        for event in sorted(scheduled, key=lambda item: item.start_s):
+            start = ceil(event.start_s * WORLD_HZ)
+            if start < previous_end:
+                raise ValueError("clock-driven actor events overlap")
+            previous_end = start + sum(ceil(point.travel_s * WORLD_HZ) for point in event.waypoints)
+            if previous_end > duration * WORLD_HZ:
+                raise ValueError("clock-driven event ends outside the case time budget")
     faults = tuple(ObservationFault(float(fault["start_s"]), float(fault["end_s"]), fault["kind"],
                                     fault.get("actor_id")) for fault in data.get("observation_faults", ()))
     if any(not 0 <= f.start_s < f.end_s <= duration for f in faults):
@@ -65,7 +83,7 @@ def parse_hero_spec(data) -> HeroSpec:
         raise ValueError("fault references unknown actor")
     if static and (actors or events or faults or constraints.keys() != {"clearance_m"}):
         raise ValueError("static runs cannot have actors, triggered events, or dynamic settings")
-    if data["task"] in {"crossing", "hold", "combined", "continuous", "enclosed", "product"} and static:
+    if data["task"] in {"crossing", "hold", "combined", "continuous", "enclosed", "product", "efficient-product"} and static:
         raise ValueError("this task requires causal execution")
     if data["observation"] != ("known_static_geometry" if static else "current_truth_geometry"):
         raise ValueError("observation provider differs from the execution mode")

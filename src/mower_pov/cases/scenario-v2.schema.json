@@ -169,7 +169,8 @@
         "combined",
         "continuous",
         "enclosed",
-        "product"
+        "product",
+        "efficient-product"
       ]
     },
     "constraints": {
@@ -303,6 +304,11 @@
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
           },
+          "start_s": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 720
+          },
           "id": {
             "type": "string",
             "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
@@ -341,9 +347,10 @@
             }
           }
         },
-        "required": [
-          "actor_id",
-          "trigger_region_id"
+        "required": ["actor_id"],
+        "oneOf": [
+          {"required": ["trigger_region_id"]},
+          {"required": ["start_s"]}
         ]
       },
       "minItems": 0,
@@ -402,7 +409,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "task": { "enum": ["enclosed", "product"] } } },
+      "if": { "properties": { "task": { "enum": ["enclosed", "product", "efficient-product"] } } },
       "then": {
         "if": { "properties": { "task": { "const": "enclosed" } } },
         "then": { "properties": { "termination": { "properties": { "max_sim_time_s": { "maximum": 450 } } } } }

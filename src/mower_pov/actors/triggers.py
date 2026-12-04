@@ -1,4 +1,4 @@
-"""Position-triggered actor motion for the causal replay world."""
+"""Independent clock and position triggers for the causal replay world."""
 
 from dataclasses import dataclass, replace
 from math import atan2, ceil, cos, hypot, sin
@@ -46,6 +46,7 @@ class ActorProgram:
     gate: tuple[Point, ...]
     bounds: tuple[float, float, float, float]
     waypoints: tuple[tuple[Point, int], ...]
+    start_tick: int | None
 
     def contains(self, xy):
         x, y = xy
@@ -71,22 +72,24 @@ def prepare_actor_events(spec: HeroSpec):
     regions = {region.id: region for region in spec.regions}
     programs = []
     for index, event in enumerate(spec.events):
-        gate = tuple(map(world, regions[event.trigger_region_id].polygon_xy_m))
-        x, y = zip(*gate)
-        event = replace(event, id=event.id or f"{event.actor_id}:{event.trigger_region_id}:{index}")
+        gate = (tuple(map(world, regions[event.trigger_region_id].polygon_xy_m))
+                if event.trigger_region_id is not None else ())
+        x, y = zip(*gate) if gate else ((0.,), (0.,))
+        event = replace(event, id=event.id or f"{event.actor_id}:{event.trigger_region_id or 'clock'}:{index}")
         points = tuple((world(point.xy_m), ceil(point.travel_s * WORLD_HZ))
                        for point in event.waypoints)
+        start_tick = ceil(event.start_s * WORLD_HZ) if event.start_s is not None else None
         programs.append(ActorProgram(event, actor_index[event.actor_id], gate,
-                                     (min(x), min(y), max(x), max(y)), points))
+                                     (min(x), min(y), max(x), max(y)), points, start_tick))
     return tuple(programs), actors, tuple(EventState() for _ in programs)
 
 
 def update_actor_events(programs, actors, event_states, mower_xy, tick):
-    """Evaluate entry edges from the latest actual mower position."""
+    """Launch scheduled events at their world tick and gates on position entry."""
     actors = list(actors)
     next_states, events = [], []
     for index, (program, state) in enumerate(zip(programs, event_states, strict=True)):
-        inside = program.contains(mower_xy)
+        inside = program.contains(mower_xy) if program.start_tick is None else tick >= program.start_tick
         actor = actors[program.actor_index]
         if (inside and not state.inside and (not state.count or program.event.repeat)
                 and actor.active_event is None):

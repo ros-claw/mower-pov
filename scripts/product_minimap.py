@@ -138,7 +138,8 @@ def _map_base(regions, projection, dock_xy):
 
 def _phase_labels(stage, actions, frame_times_s):
     docking = stage["docking"]
-    stages = [(0., "待命"), (stage["undock_s"], "出桩入场"), (stage["work_start_s"], "内部主扫")]
+    main = "弓字主扫" if stage.get("strategy") == "coverage-first-parallel" else "内部主扫"
+    stages = [(0., "待命"), (stage["undock_s"], "出桩入场"), (stage["work_start_s"], main)]
     if stage["recovery_start_s"] is not None:
         stages.append((stage["recovery_start_s"], "回访补割"))
     if "obstacle_trim_start_s" in stage:
@@ -245,16 +246,16 @@ class ProductMinimap:
             yield panel
 
 
-def render_minimap(run: Path, output: Path):
-    spec, trace, verdict = load_episode(run, CASE_ID)
+def render_minimap(run: Path, output: Path, case_id=CASE_ID):
+    spec, trace, verdict = load_episode(run, case_id)
     if not verdict["passed"]:
-        raise ValueError("U04 minimap requires a passing sealed episode")
-    episode = run / "episodes" / CASE_ID
+        raise ValueError("minimap requires a passing sealed episode")
+    episode = run / "episodes" / case_id
     stage = read_json(episode / "continuous-course.json")
     actions = read_json(episode / "observation-action-log.json")["actions"]
     hud = ProductMinimap(spec, trace, stage, actions)
     if hud.target_id != verdict["metrics"]["target_id"]:
-        raise ValueError("U04 minimap uses a different target from the sealed episode")
+        raise ValueError("minimap uses a different target from the sealed episode")
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(prefix=f".{output.stem}.", suffix=".mkv", dir=output.parent, delete=False) as stream:
@@ -296,11 +297,12 @@ def render_minimap(run: Path, output: Path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True, type=Path)
+    parser.add_argument("--case-id", default=CASE_ID)
     parser.add_argument("--output", required=True, type=Path, help="FFV1/BGRA Matroska stream (.mkv)")
     args = parser.parse_args()
     if args.output.suffix != ".mkv":
         parser.error("--output must use the .mkv extension")
-    render_minimap(args.run, args.output)
+    render_minimap(args.run, args.output, args.case_id)
 
 
 if __name__ == "__main__":

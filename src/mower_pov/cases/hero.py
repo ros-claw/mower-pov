@@ -118,7 +118,7 @@ def _reference_motion(spec):
         route.go(east_end, route.y, .25, True, "reference-north-work-lane")
         route.go(east_end, y0 + .48, .16, False, "reference-confined-headland")
         route.go(x0 + .51, y0 + .48, .25, True, "reference-south-work-lane")
-    elif spec.task == "product":
+    elif spec.task in {"product", "efficient-product"}:
         from .product_dock import WORK_START, departure_legs
 
         route = RouteBuilder(WORK_START)
@@ -319,11 +319,15 @@ def _event_ledger_agrees(spec, regions, replay):
             return False
         record[event.kind] = tick
         if event.kind == "triggered":
-            from .regions import polygon_mask
+            if command.start_s is not None:
+                if tick != ceil(command.start_s * 240):
+                    return False
+            else:
+                from .regions import polygon_mask
 
-            gate = gates[command.trigger_region_id]
-            if not polygon_mask(replay.motion.xy[tick], gate.polygon_xy_m):
-                return False
+                gate = gates[command.trigger_region_id]
+                if not polygon_mask(replay.motion.xy[tick], gate.polygon_xy_m):
+                    return False
         last = event.time_s
     final_tick = len(replay.motion.time_s) - 1
     for (event_id, _), record in records.items():
@@ -436,6 +440,10 @@ def run_hero(spec, combined_policy="joint"):
         from .product_course import run_product
 
         plan,replay,enclosed = run_product(spec,regions,reference.grid)
+    elif spec.task == "efficient-product":
+        from .efficient_product import run_efficient_product
+
+        plan, replay, enclosed = run_efficient_product(spec, regions, reference.grid)
     else:
         try:
             plan = _plan(spec, regions, reference, combined_policy)
@@ -551,6 +559,26 @@ def run_hero(spec, combined_policy="joint"):
               <= product["inner_start_s"] < product["inner_done_s"]
               <= product["trim_start_s"] < product["trim_done_s"] <= product["return_start_s"])
         check("measured_dock_contact_with_blade_off",product["docking"]["contact"]
+              and product["docking"]["blade_fully_stopped_before_dock"])
+        product["reachable_coverage_lower_bound"] = (
+            metrics.target_cut_area_m2/(metrics.target_area_m2-metrics.proven_unreachable_area_m2))
+    elif enclosed is not None and spec.task == "efficient-product":
+        product = enclosed
+        check("first_safe_entry_begins_a_cutting_row",
+              product["travelling_footprint_stayed_in_lawn_while_cutting"] and product["work_start_s"] < 20.
+              and product["first_cut_distance_m"] < 1.35 and len(product["parallel_rows"]) >= 8)
+        check("animals_follow_the_world_clock", bool(spec.events) and all(
+            event.start_s is not None and event.trigger_region_id is None for event in spec.events))
+        check("animal_paths_clear_static_props",
+              all(gap >= spec.clearance_m for gap in product["actor_static_clearance_m"].values()))
+        check("encounter_replay_preserves_primary_work", product["prefix_identical"]
+              and product["pending_dynamic_area_m2"] <= product["dynamic_recovered_area_m2"] + .01)
+        check("two_certified_perimeter_laps",
+              all(product[name]["closed"] for name in ("inner_perimeter", "outer_perimeter"))
+              and product["inner_done_s"] < product["trim_start_s"]
+              and product["inner_added_m2"] > .02 and product["outer_added_m2"] > .15
+              and product["remaining_cut_after_perimeter_m2"] == 0.)
+        check("measured_dock_contact_with_blade_off", product["docking"]["contact"]
               and product["docking"]["blade_fully_stopped_before_dock"])
         product["reachable_coverage_lower_bound"] = (
             metrics.target_cut_area_m2/(metrics.target_area_m2-metrics.proven_unreachable_area_m2))

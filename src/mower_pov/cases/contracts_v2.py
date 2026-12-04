@@ -38,10 +38,11 @@ class ActorWaypoint:
 @dataclass(frozen=True)
 class EventSpec:
     actor_id: str
-    trigger_region_id: str
+    trigger_region_id: str | None
     id: str = ""
     waypoints: tuple[ActorWaypoint, ...] = ()
     repeat: bool = False
+    start_s: float | None = None
 
 
 @dataclass(frozen=True)
@@ -82,6 +83,11 @@ class HeroSpec:
 
 def hero_identity_data(spec: HeroSpec) -> dict:
     data = asdict(spec)
+    for event in data["events"]:
+        if event["start_s"] is None:
+            del event["start_s"]
+        if event["trigger_region_id"] is None:
+            del event["trigger_region_id"]
     if spec.mode == "offline_plan_replay":
         # The first three v2 episodes retain their original scene digests.
         for name in ("observation_faults", "animal_keepout_m", "clear_confirm_s",

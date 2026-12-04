@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "efficient-product-v3",
+  "cases": [
+    {
+      "id": "U05-efficient-mission",
+      "path": "../hero-video-v1/U05-efficient-mission.json"
+    }
+  ]
+}

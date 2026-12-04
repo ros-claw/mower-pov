@@ -378,7 +378,9 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
         records.append((world, action.blade_command, *_visible_modes(world, safety), safety.blocked_by))
         if (stop_when_complete and stop_tick is None and tick % _OBSERVATION_INTERVAL == 0
                 and world.progress.complete and _settled(spec, world, action)
-                and all(actor.active_event is None for actor in world.actors)):
+                and all(actor.active_event is None for actor in world.actors)
+                and all(program.start_tick is None or state.count
+                        for program, state in zip(programs, world.event_states, strict=True))):
             break
 
     finish = ReplayCheckpoint(identity, world, history, observation, safety, action,

@@ -41,6 +41,7 @@ uv pip install --no-deps -e .
 
 ## 复现作业与成片
 
+- [U05 高效弓字原速版](docs/challenge-v1/efficient-product-mission.zh-CN.md)，入场开始割草、同分母的效率与覆盖对照，以及独立时钟动物事件。
 - [U04 完整任务](docs/challenge-v1/product-mission.zh-CN.md)，包含出桩、动物让行、延期缺口回补、内外修边、回桩与庭院全景。
 - [U04 原速双圈修边版](docs/challenge-v1/product-mission-realtime.zh-CN.md)，沿同一条外缘修两圈，右上角显示当帧位置、轨迹和已割面积。
 - [104 秒成片制作流程](docs/dynamic-production.md#割草作业区成片)，包括作业缓存、Blender/Cycles 渲染、断点恢复与音轨合成。
