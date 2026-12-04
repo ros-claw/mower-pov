@@ -24,7 +24,7 @@ def window_frames(window, fps, frame_count):
     return tuple(range(start, stop))
 
 
-def _bundle(case, trace, output):
+def _bundle(case, trace, output, *, product=None):
     from ..cache import SCHEMA_VERSION, _array_identity, _datasets, compute_run_id, save_bundle
     from ..contracts import RunBundle
     from .contracts_v2 import HeroSpec
@@ -43,6 +43,8 @@ def _bundle(case, trace, output):
         if case.actors:
             identity["hero_actors"] = [{"id": actor.id, "kind": actor.kind, "radius_m": actor.radius_m}
                                        for actor in case.actors]
+        if product is not None:
+            identity["hero_product"] = product
     else:
         identity["static_obstacles"] = [asdict(item) for item in case.world.obstacles]
     key = compute_run_id(identity)

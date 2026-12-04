@@ -468,6 +468,7 @@ class SceneReplay:
     grass: object
     foliage: list[FoliageReplay]
     yard_life: object | None = None
+    product: object | None = None
 
     def apply(self, frame):
         fps = self.bundle.resolved_config.render.fps
@@ -480,6 +481,8 @@ class SceneReplay:
             plant.apply(time)
         if self.yard_life:
             self.yard_life.apply(time)
+        if self.product:
+            self.product.apply(time)
 
 
 def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) -> SceneReplay:
@@ -549,13 +552,20 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
         yard_life, shelter = make_backyard_life(bpy, bundle)
         if shelter is not None:
             foliage.insert(0, shelter)
-    chassis = _vehicle(bpy, scene, cfg)
+    description = bundle.manifest["identity"].get("hero_product")
+    product = None
+    if description:
+        from .blender_product import make_product
+
+        chassis, product = make_product(bpy, scene, bundle, description)
+    else:
+        chassis = _vehicle(bpy, scene, cfg)
     camera = mount_camera(scene, cfg)
     if preset in {"beauty", "final"}:
         camera.data.dof.use_dof = True
         camera.data.dof.focus_distance = .85
         camera.data.dof.aperture_fstop = 9.5
     grass = make_grass(scene, bundle)
-    replay = SceneReplay(bundle, scene, camera, chassis, grass, foliage, yard_life)
+    replay = SceneReplay(bundle, scene, camera, chassis, grass, foliage, yard_life, product)
     replay.apply(0)
     return replay

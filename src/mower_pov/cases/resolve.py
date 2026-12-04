@@ -46,6 +46,7 @@ _HERO_FILES = (
     "actors/triggers.py", "policies/task_execution.py", "policies/yield_controller.py",
     "cases/continuous_episode.py", "cases/continuous_layout.py", "cases/continuous_planner.py",
     "cases/enclosed_course.py", "cases/enclosed_routes.py", "cases/irregular_routes.py",
+    "cases/product_course.py", "cases/product_routes.py", "cases/product_dock.py", "cases/product_deferral.py",
 )
 
 

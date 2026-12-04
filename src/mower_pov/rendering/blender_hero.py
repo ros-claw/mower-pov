@@ -261,7 +261,7 @@ def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
             for index, point in enumerate((xy - origin) @ basis + [.057, .093]):
                 uv.uv[index].vector = point
     solids = [(region["id"], _ccw(region["polygon_xy_m"]))
-              for region in regions if region["kind"] == "solid"]
+              for region in regions if region["kind"] == "solid" and region["id"] != "u04-dock-back"]
     bed_plants, bed_blooms, hose = [], [], []
     if solids:
         brick = _jointed(bpy, "Russet garden masonry",

@@ -12,8 +12,8 @@ from .contracts_v2 import BASE_ROBOT, WORLD_HZ
 
 @dataclass(frozen=True)
 class Segment:
-    kind: Literal["line", "arc", "pivot", "reverse"]
-    amount: float  # Positive metres for lines; signed radians for turns.
+    kind: Literal["line", "arc", "pivot", "reverse", "hold"]
+    amount: float  # Metres for translations, signed radians for turns, seconds for a hold.
     speed_limit: float  # m/s for lines, rad/s for turns.
     blade_command: bool
     label: str
@@ -112,12 +112,17 @@ def primitive_trace(initial_pose, segments, robot=BASE_ROBOT) -> MotionTrace:
     for s in segments:
         if not np.isfinite(s.amount) or not np.isfinite(s.speed_limit) or s.speed_limit <= 0:
             raise ValueError("primitive distance and speed must be finite; speed must be positive")
+        if s.kind == "hold" and (s.amount <= 0 or s.blade_command):
+            raise ValueError("a stationary hold needs positive time and a disabled blade")
         if s.kind == "reverse" and s.blade_command:
             raise ValueError("reverse requires a disabled blade command")
         if s.blade_command != active:
             active = s.blade_command
             hold(ceil((SPIN_UP_S if active else SPIN_DOWN_S) * WORLD_HZ),
                  "spin-up" if active else "spin-down")
+        if s.kind == "hold":
+            hold(ceil(s.amount * WORLD_HZ), s.label)
+            continue
         xy, angle, speed, rotation = _segment_motion((*position[-1][-1], yaw[-1][-1]), s, robot)
         ticks = len(xy) - 1
         position.append(xy[1:])
@@ -167,6 +172,9 @@ class RouteBuilder:
         self.segments.append(Segment("reverse", distance, .12, False, label))
         self.x -= distance * cos(self.yaw)
         self.y -= distance * sin(self.yaw)
+
+    def hold(self, seconds, label):
+        self.segments.append(Segment("hold", seconds, 1., False, label))
 
     def arc(self, radius, delta, label):
         self.segments.append(Segment("arc", delta, .63, True, label, radius))

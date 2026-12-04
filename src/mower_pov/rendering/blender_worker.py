@@ -68,6 +68,12 @@ def main():
                          asset_digest=settings["asset_digest"])
     scene = replay.scene
     showcase = None
+    product = replay.bundle.manifest["identity"].get("hero_product")
+    product_cameras = None
+    if product is not None and product.get("camera_edition") == "cinematic":
+        from mower_pov.rendering.blender_product_camera import ProductCameras
+
+        product_cameras = ProductCameras(replay,product)
     if settings["view"] == "showcase":
         from mower_pov.rendering.blender_showcase import make_showcase
 
@@ -92,6 +98,8 @@ def main():
         replay.apply(frame)
         if showcase is not None:
             showcase.apply(frame / scene.render.fps)
+        if product_cameras is not None:
+            product_cameras.apply(frame / scene.render.fps)
         if settings["deep_focus"]:
             replay.camera.data.dof.use_dof = False
 

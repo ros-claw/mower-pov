@@ -90,9 +90,39 @@ class YieldController:
                 closest = (margin, actor.id)
         return closest[1]
 
+    def retreat_blocker(self, obs: Observation, progress: TaskProgress, time_s: float) -> str:
+        """Certify the fixed-heading rearward sweep against every observed actor."""
+        if obs.freshness != "fresh" or time_s - obs.delivered_time_s > 1 / OBSERVATION_HZ + 1e-10:
+            return "observation-unavailable"
+        if (progress.nominal_v_mps >= 0. or progress.nominal_omega_radps != 0.
+                or obs.robot_velocity[0] > 0. or obs.robot_velocity[1] != 0.):
+            return "retreat-unavailable"
+        x, y, yaw = obs.robot_pose
+        c, s = cos(yaw), sin(yaw)
+        speed = max(abs(obs.robot_velocity[0]), abs(progress.nominal_v_mps))
+        reach = speed * (_PREDICTION_S + 1 / OBSERVATION_HZ + 1 / POLICY_HZ)
+        half_length, half_width = self.robot.length_m / 2, self.robot.width_m / 2
+        for actor in obs.actor_estimates:
+            dx, dy = actor.xy_m[0] - x, actor.xy_m[1] - y
+            vx, vy = actor.velocity_mps
+            along, across = dx * c + dy * s, -dx * s + dy * c
+            end_along = along + (vx * c + vy * s) * _PREDICTION_S
+            end_across = across + (-vx * s + vy * c) * _PREDICTION_S
+            # The actor's predicted segment fits inside its local axis-aligned
+            # bounds; the entire rearward chassis sweep fits inside one box.
+            front_gap = min(along, end_along) - half_length
+            rear_gap = -half_length - reach - max(along, end_along)
+            side_gap = max(min(across, end_across) - half_width,
+                           -half_width - max(across, end_across))
+            required = actor.radius_m + self.keepout(actor.kind) + self.object_keepout_m
+            if hypot(max(0., front_gap, rear_gap), max(0., side_gap)) <= required:
+                return actor.id
+        return ""
+
     def step(self, obs: Observation, progress: TaskProgress, feedback: DriveFeedback,
-             state: SafetyState, tick: int) -> tuple[ControlAction, SafetyState]:
-        blocked_by = self.blocker(obs, progress, tick / WORLD_HZ)
+             state: SafetyState, tick: int, *, straight_retreat=False) -> tuple[ControlAction, SafetyState]:
+        blocker = self.retreat_blocker if straight_retreat else self.blocker
+        blocked_by = blocker(obs, progress, tick / WORLD_HZ)
         if blocked_by:
             mode = "BRAKE" if not feedback.stationary else "WAIT"
             state = SafetyState(mode, blocked_by)

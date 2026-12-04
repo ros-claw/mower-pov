@@ -22,7 +22,7 @@ class TaskProgress:
     nominal_omega_radps: float = 0.
     blade_command: bool = False
     complete: bool = False
-    mode: Literal["MOW", "BYPASS", "TURN", "DEFERRED", "COMPLETE"] = "BYPASS"
+    mode: Literal["MOW", "BYPASS", "TURN", "DEFERRED", "DETOUR", "COMPLETE"] = "BYPASS"
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,7 @@ class RoutePiece:
     max_rate: float
     acceleration: float
     blade_command: bool
-    mode: Literal["MOW", "BYPASS", "TURN"]
+    mode: Literal["MOW", "BYPASS", "TURN", "DETOUR"]
 
     def pose_at(self, travel: float) -> Pose:
         x, y, yaw = self.origin

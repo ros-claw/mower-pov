@@ -118,6 +118,14 @@ def _reference_motion(spec):
         route.go(east_end, route.y, .25, True, "reference-north-work-lane")
         route.go(east_end, y0 + .48, .16, False, "reference-confined-headland")
         route.go(x0 + .51, y0 + .48, .25, True, "reference-south-work-lane")
+    elif spec.task == "product":
+        from .product_dock import WORK_START, departure_legs
+
+        route = RouteBuilder(WORK_START)
+        route.segments.extend(departure_legs(spec))
+        route.go(1.60,.88,.25,True,"reference-north-work-lane")
+        route.go(1.60,-.82,.16,False,"reference-confined-headland")
+        route.go(-2.39,-.82,.25,True,"reference-south-work-lane")
     else:
         route.go(x1 + .10, route.y, .20, True, "reference-straight")
     return map_motion(primitive_trace(spec.initial_pose, route.segments, spec.robot), spec.transform)
@@ -424,6 +432,10 @@ def run_hero(spec, combined_policy="joint"):
         from .enclosed_course import run_enclosed
 
         plan, replay, enclosed = run_enclosed(spec, regions, reference.grid)
+    elif spec.task == "product":
+        from .product_course import run_product
+
+        plan,replay,enclosed = run_product(spec,regions,reference.grid)
     else:
         try:
             plan = _plan(spec, regions, reference, combined_policy)
@@ -517,7 +529,28 @@ def run_hero(spec, combined_policy="joint"):
               and continuous["primary_mask_matches_cut_history"] and continuous["final_mask_matches_cut_history"])
         check("same_yard_aisle_traversed_at_low_speed", continuous["aisle_crossed"]
               and continuous["aisle_speed_max_mps"] <= .15 + 1e-9)
-    if enclosed is not None:
+    if enclosed is not None and spec.task == "product":
+        product = enclosed
+        check("cutting_only_inside_lawn",product["travelling_footprint_stayed_in_lawn_while_cutting"])
+        check("dog_yield_preserves_work_row",any(row.mode == "BRAKE" and row.blocked_by == "dog"
+                                               for row in replay.actions)
+              and all(row.actor_id != "dog" for row in replay.deferrals)
+              and any(row.mode == "RESUME" and row.action.blade_command for row in replay.actions))
+        check("hedgehog_occupancy_changes_execution",product["still_occupied_when_departed"]
+              and product["other_cut_while_actor_still_present"] and product["prefix_identical"])
+        check("deferred_patch_recovered",product["pending_dynamic_area_m2"] > 0.
+              and product["dynamic_recovered_area_m2"] >= .90*product["pending_dynamic_area_m2"])
+        check("separate_positive_inner_and_outer_trim",product["inner_added_m2"] > .02
+              and product["outer_added_m2"] > .5 and product["trim_loop_closed"]
+              and all(area > .015 for area in product["outer_trim_by_side_m2"].values())
+              and product["reserved_band_cut_before_trim_m2"] == 0.
+              and product["recovery_done_s"] <= product["inner_start_s"] < product["inner_done_s"]
+              <= product["trim_start_s"] < product["trim_done_s"] <= product["return_start_s"])
+        check("measured_dock_contact_with_blade_off",product["docking"]["contact"]
+              and product["docking"]["blade_fully_stopped_before_dock"])
+        product["reachable_coverage_lower_bound"] = (
+            metrics.target_cut_area_m2/(metrics.target_area_m2-metrics.proven_unreachable_area_m2))
+    elif enclosed is not None:
         wheels_on_lawn = np.all(grass_mask(regions, cut.wheel_contact_xy_m))
         angled = len(enclosed["new_trim_area_by_side_m2"]) > 4
         recovered = enclosed["recovery_by_actor"]

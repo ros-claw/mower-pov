@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, replace
 from hashlib import sha256
 from math import ceil, hypot, sin
@@ -20,9 +21,12 @@ from ..policies.yield_controller import (
     ControlAction, DriveFeedback, SafetyState, YieldController, body_clearance_m,
 )
 from .contracts_v2 import HeroSpec, Pose, WORLD_HZ, hero_identity_data
-from .hero_motion import MotionTrace, SegmentRecord
+from .hero_motion import MotionTrace, Segment, SegmentRecord
 from .observation import (
     OBSERVATION_HZ, POLICY_HZ, ActorEstimate, Observation, ObservationHistory, sample_observation,
+)
+from .product_deferral import (
+    HEDGEHOG_WAIT_TICKS, HedgehogDeferral, held_hedgehog, plan_departure, splice_departure,
 )
 
 _OBSERVATION_INTERVAL = WORLD_HZ // OBSERVATION_HZ
@@ -66,6 +70,9 @@ class ReplayCheckpoint:
     observation: Observation
     safety: SafetyState
     action: ControlAction
+    hedgehog_deferral: HedgehogDeferral | None = None
+    hedgehog_wait_tick: int | None = None
+    hedgehog_attempted: bool = False
 
     @property
     def tick(self):
@@ -94,6 +101,11 @@ class DynamicReplay:
     @property
     def first_violation_s(self):
         return self.checkpoint.world.first_violation_s
+
+    @property
+    def deferrals(self):
+        record = self.checkpoint.hedgehog_deferral
+        return (record,) if record is not None else ()
 
 
 def _json(payload):
@@ -151,6 +163,12 @@ def load_checkpoint(path) -> ReplayCheckpoint:
 
     world = payload["world"]
     observation = payload["observation"]
+    departure = payload.get("hedgehog_deferral")
+    if departure is not None:
+        departure = HedgehogDeferral(**{**departure,
+                                        "stop_pose": tuple(departure["stop_pose"]),
+                                        "skipped_end_pose": tuple(departure["skipped_end_pose"]),
+                                        "detour": tuple(Segment(**leg) for leg in departure["detour"])})
     return ReplayCheckpoint(
         payload["identity"],
         CurrentWorldState(**{**world, "pose": tuple(world["pose"]),
@@ -162,7 +180,8 @@ def load_checkpoint(path) -> ReplayCheckpoint:
         Observation(**{**observation, "robot_pose": tuple(observation["robot_pose"]),
                        "robot_velocity": tuple(observation["robot_velocity"]),
                        "actor_estimates": tuple(map(estimate, observation["actor_estimates"]))}),
-        SafetyState(**payload["safety"]), ControlAction(**payload["action"]),
+        SafetyState(**payload["safety"]), ControlAction(**payload["action"]), departure,
+        payload.get("hedgehog_wait_tick"), payload.get("hedgehog_attempted", False),
     )
 
 
@@ -210,7 +229,7 @@ def advance(spec, route, programs, controller, world, action):
 
 def _visible_modes(world, safety):
     task_mode = world.progress.mode
-    if safety.mode == "RESUME" and task_mode != "DEFERRED":
+    if safety.mode == "RESUME" and task_mode not in ("DEFERRED", "DETOUR"):
         task_mode = "REJOIN"
     return (task_mode if safety.mode == "RUN" else safety.mode), task_mode
 
@@ -261,19 +280,28 @@ def _result(records, route, observations, actions, events, checkpoint, outcome):
 
 
 def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCheckpoint | None = None,
-                   stop_tick: int | None = None, stop_when_complete: bool = False) -> DynamicReplay:
+                   stop_tick: int | None = None, stop_when_complete: bool = False,
+                   hedgehog_detour: Callable[[Pose, Pose], Sequence[Segment]] | None = None) -> DynamicReplay:
     """Execute world-space route primitives using sampled observations only.
 
     Resumed motion includes the checkpoint row. Observations, actions and events
     include only newly processed ticks, so prefix and suffix logs concatenate.
     By default replay runs to its fixed budget. Optional early completion ends on
     a video frame after both drive and rotor settle and active actors finish.
+    Product runs can supply a blade-off route builder from a settled, blocked
+    pose to its row end. Resume uses the same deterministic builder until the
+    first detour is selected, after which the checkpoint retains the route.
+    The same observation controller guards the detour.
     """
     route = prepare_route(nominal, spec.robot)
     programs, actors, gates = prepare_actor_events(spec)
     controller = YieldController(spec.robot, spec.animal_keepout_m, spec.clearance_m,
                                  spec.clear_confirm_s, spec.rotor_stop_hold_s)
     identity = _identity(spec, nominal)
+    if hedgehog_detour is not None:
+        if spec.task != "product":
+            raise ValueError("a hedgehog detour is only valid for a product task")
+        identity = sha256(_json([identity, "hedgehog-detour-v1", HEDGEHOG_WAIT_TICKS])).hexdigest()
     budget = round(spec.duration_s * WORLD_HZ)
     limit = budget if stop_tick is None else stop_tick
     start = checkpoint.tick if checkpoint is not None else 0
@@ -283,6 +311,7 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
         raise ValueError("dynamic checkpoint scene or route differs from this replay")
 
     observations, actions, events, records = [], [], [], []
+    departure, hedgehog_wait_tick, hedgehog_attempted = None, None, False
     if checkpoint is None:
         pose = route[0].origin
         clearances, margin = _measure(spec, controller, pose, actors)
@@ -294,6 +323,10 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
             checkpoint.world, checkpoint.observation_history, checkpoint.observation,
             checkpoint.safety, checkpoint.action,
         )
+        departure = checkpoint.hedgehog_deferral
+        if departure is not None:
+            route = splice_departure(spec, route, departure)
+        hedgehog_wait_tick, hedgehog_attempted = checkpoint.hedgehog_wait_tick, checkpoint.hedgehog_attempted
 
     for tick in range(start, limit + 1):
         if tick != start:
@@ -313,7 +346,30 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
             if tick % _POLICY_INTERVAL == 0:
                 feedback = DriveFeedback(world.v_mps, world.omega_radps, world.rotor_fraction,
                                          world.rotor_quiet_ticks)
-                action, safety = controller.step(observation, world.progress, feedback, safety, tick)
+                previous_blocker = safety.blocked_by
+                retreating = (departure is not None
+                              and world.progress.segment_index == departure.segment_index + 1)
+                action, safety = controller.step(observation, world.progress, feedback, safety, tick,
+                                                 straight_retreat=retreating)
+                if hedgehog_detour is not None and departure is None:
+                    actor = held_hedgehog(route, world.progress, observation, safety, tick)
+                    if not actor or not _settled(spec, world, action):
+                        hedgehog_wait_tick, hedgehog_attempted = None, False
+                    elif hedgehog_wait_tick is None or actor != previous_blocker:
+                        hedgehog_wait_tick, hedgehog_attempted = tick, False
+                    elif not hedgehog_attempted and tick - hedgehog_wait_tick >= HEDGEHOG_WAIT_TICKS:
+                        reverse = replace(world.progress, nominal_v_mps=-.12, nominal_omega_radps=0.,
+                                          blade_command=False)
+                        if not controller.retreat_blocker(observation, reverse, tick / WORLD_HZ):
+                            hedgehog_attempted = True
+                            departure = plan_departure(spec, route, world.progress.segment_index, world.pose,
+                                                       hedgehog_detour, actor, tick, hedgehog_wait_tick)
+                            if departure is not None:
+                                route = splice_departure(spec, route, departure)
+                                progress = task_progress(route, departure.segment_index + 1)
+                                world = replace(world, progress=progress)
+                                action, safety = controller.step(observation, progress, feedback, SafetyState(), tick,
+                                                                 straight_retreat=True)
                 progress = _defer_interrupted_row(spec, route, world.progress, safety, observation)
                 if progress is not world.progress:
                     world = replace(world, progress=progress)
@@ -325,7 +381,8 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
                 and all(actor.active_event is None for actor in world.actors)):
             break
 
-    finish = ReplayCheckpoint(identity, world, history, observation, safety, action)
+    finish = ReplayCheckpoint(identity, world, history, observation, safety, action,
+                              departure, hedgehog_wait_tick, hedgehog_attempted)
     if stop_tick is not None and limit < budget:
         outcome = "INTERRUPTED"
     elif world.first_violation_s is not None:

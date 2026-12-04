@@ -168,7 +168,8 @@
         "hold",
         "combined",
         "continuous",
-        "enclosed"
+        "enclosed",
+        "product"
       ]
     },
     "constraints": {
@@ -210,7 +211,7 @@
         "max_sim_time_s": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 450
+          "maximum": 600
         }
       },
       "required": [
@@ -401,7 +402,11 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "task": { "const": "enclosed" } } },
+      "if": { "properties": { "task": { "enum": ["enclosed", "product"] } } },
+      "then": {
+        "if": { "properties": { "task": { "const": "enclosed" } } },
+        "then": { "properties": { "termination": { "properties": { "max_sim_time_s": { "maximum": 450 } } } } }
+      },
       "else": {
         "properties": { "termination": { "properties": { "max_sim_time_s": { "maximum": 300 } } } }
       }
