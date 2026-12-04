@@ -17,6 +17,7 @@ from mower_pov.cases.hero import _truncate
 from mower_pov.cases.reachability import build_reference
 from mower_pov.cases.regions import resolve_regions
 from mower_pov.cases.schema import read_json
+from mower_pov.terrain import xy_to_grid
 from measure_enclosed import _stopping_times
 from render_product import CASE_ID
 
@@ -111,6 +112,27 @@ def _event_times(episode, trace, spec, stage):
     return details, events
 
 
+def _lap_attribution(trace, grid, stage):
+    """Distinguish first cuts during the closed loop from those during its entry."""
+    x, y = np.meshgrid(grid.x_m, grid.y_m)
+    cells = xy_to_grid(trace.terrain, np.column_stack((x.ravel(), y.ravel())))
+    times = trace.cut_state.t_first_cut_s[cells[:, 0], cells[:, 1]].reshape(x.shape)[grid.target_mask]
+    attribution = {}
+    before = stage["obstacle_trim_done_s"]
+    for name in ("inner_perimeter", "outer_perimeter"):
+        lap = stage[name]
+        start, end = lap["start_s"], lap["end_s"]
+        entry = np.count_nonzero((times > before+1e-8) & (times < start-1e-8))
+        orbit = np.count_nonzero((times >= start-1e-8) & (times <= end+1e-8))
+        area = grid.resolution_m ** 2
+        if abs((entry+orbit)*area-lap["added_area_m2"]) > 1e-8:
+            raise ValueError(f"first-cut area differs from the reported {name} phase")
+        attribution[name] = {"entry_first_cut_m2":round(entry*area, 8),
+                             "closed_loop_first_cut_m2":round(orbit*area, 8)}
+        before = end
+    return attribution
+
+
 def measure(run, destination):
     spec, trace, verdict = load_episode(run, CASE_ID)
     if not verdict["passed"]:
@@ -123,6 +145,7 @@ def measure(run, destination):
     revised = "inner_perimeter" in stage
     windows = _phase_windows(stage, trace.trajectory.time_s[-1])
     geometry = destination/"U04-coverage-stages.png"
+    attribution = None
     results = []
     for resolution in (.01, .005, .002):
         grid = build_target_grid(regions, resolution)
@@ -145,6 +168,8 @@ def measure(run, destination):
                 expected.append(stage["final_cut_area_m2"])
             np.testing.assert_allclose([_area(item, grid) for item in masks], expected, rtol=0, atol=1e-8)
             _plot(geometry, grid, regions, trace, stage, masks, proven, windows)
+            if revised:
+                attribution = _lap_attribution(trace, grid, stage)
         draw = _area(grid.target_mask, grid)
         removed, impossible = _area(final, grid), _area(proven, grid)
         results.append({"resolution_m":resolution, "fixed_target_m2":draw, "first_cut_m2":removed,
@@ -161,7 +186,7 @@ def measure(run, destination):
     write_json(destination/"U04-measurement.json", {
         "state_id":trace.state_id, "episode_manifest_sha256":hash_file(episode/"manifest.json"),
         "geometry_sha256":hash_file(geometry), "simulation_duration_s":float(trace.trajectory.time_s[-1]),
-        "coverage":verdict["metrics"], "convergence":results, "phases":stage,
+        "coverage":verdict["metrics"], "convergence":results, "phases":stage, "lap_attribution":attribution,
         "actor_response":actors, "actor_events":events, "min_actor_clearance_over_keepout_m":margin,
         "body_clearance":verdict["clearance"], "assertions":verdict["assertions"]})
 
