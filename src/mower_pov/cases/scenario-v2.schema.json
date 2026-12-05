@@ -170,7 +170,8 @@
         "continuous",
         "enclosed",
         "product",
-        "efficient-product"
+        "efficient-product",
+        "perception-product"
       ]
     },
     "constraints": {
@@ -261,7 +262,8 @@
             "enum": [
               "dog",
               "hedgehog",
-              "ball"
+              "ball",
+              "toy"
             ]
           },
           "radius_m": {
@@ -409,7 +411,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "task": { "enum": ["enclosed", "product", "efficient-product"] } } },
+      "if": { "properties": { "task": { "enum": ["enclosed", "product", "efficient-product", "perception-product"] } } },
       "then": {
         "if": { "properties": { "task": { "const": "enclosed" } } },
         "then": { "properties": { "termination": { "properties": { "max_sim_time_s": { "maximum": 450 } } } } }

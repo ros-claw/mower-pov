@@ -61,7 +61,7 @@ class YieldController:
     rotor_stop_hold_s: float
 
     def keepout(self, kind: str) -> float:
-        return self.object_keepout_m if kind == "ball" else self.animal_keepout_m
+        return self.object_keepout_m if kind in {"ball", "toy"} else self.animal_keepout_m
 
     @property
     def body_radius_m(self):
@@ -83,12 +83,36 @@ class YieldController:
         for actor in obs.actor_estimates:
             dx, dy = actor.xy_m[0] - x, actor.xy_m[1] - y
             vx, vy = actor.velocity_mps
-            margin = _segment_distance(dx, dy, vx * _PREDICTION_S, vy * _PREDICTION_S,
-                                       c * reach, s * reach)
-            margin -= self.body_radius_m + actor.radius_m + self.keepout(actor.kind) + _APPROACH_BUFFER_M
+            if actor.kind == "toy":
+                margin = self._toy_stop_margin(obs, progress, actor, dx, dy, c, s)
+            else:
+                margin = _segment_distance(dx, dy, vx * _PREDICTION_S, vy * _PREDICTION_S,
+                                           c * reach, s * reach)
+                margin -= self.body_radius_m + actor.radius_m + self.keepout(actor.kind) + _APPROACH_BUFFER_M
             if margin <= closest[0]:
                 closest = (margin, actor.id)
         return closest[1]
+
+    def _toy_stop_margin(self, obs, progress, actor, dx, dy, c, s):
+        """Conservatively bound the chassis and observed toy through a braking maneuver."""
+        velocity = obs.robot_velocity[0]
+        speed = max(abs(velocity), abs(progress.nominal_v_mps))
+        rate = max(abs(obs.robot_velocity[1]), abs(progress.nominal_omega_radps))
+        delay = .2 + 1 / OBSERVATION_HZ + 1 / POLICY_HZ
+        travel = speed * delay + speed**2 / (2 * self.robot.max_accel_mps2)
+        turn = rate * delay + rate**2 / (2 * self.robot.max_alpha_radps2)
+        forward = copysign(travel, velocity or progress.nominal_v_mps)
+        half_length, half_width = self.robot.length_m / 2, self.robot.width_m / 2
+        length = min(self.body_radius_m, half_length + turn * half_width)
+        lateral = min(self.body_radius_m, half_width + turn * half_length) + travel * min(turn, 1.)
+        vx, vy = actor.velocity_mps
+        along, across = dx * c + dy * s, -dx * s + dy * c
+        end_along = along + (vx * c + vy * s) * _PREDICTION_S
+        end_across = across + (-vx * s + vy * c) * _PREDICTION_S
+        longitudinal_gap = max(min(along, end_along) - length - max(forward, 0.),
+                               min(forward, 0.) - length - max(along, end_along), 0.)
+        side_gap = max(min(across, end_across) - lateral, -lateral - max(across, end_across), 0.)
+        return hypot(longitudinal_gap, side_gap) - actor.radius_m - self.object_keepout_m - .015
 
     def retreat_blocker(self, obs: Observation, progress: TaskProgress, time_s: float) -> str:
         """Certify the fixed-heading rearward sweep against every observed actor."""

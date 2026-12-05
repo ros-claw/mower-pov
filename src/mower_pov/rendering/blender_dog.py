@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..actors.gait import DOG_LEGS, SOLE_TO_ANKLE_M, STRIDE_M, solve_knee
+from ..actors.gait import DOG_LEGS, SOLE_TO_ANKLE_M, STANCE_FRACTION, STRIDE_M, solve_knee
 
 
 def _ease(start, end, values):
@@ -56,12 +56,12 @@ def _bone_specs():
         "spine": ((-.092, 0., .396), (.082, 0., .400), "pelvis"),
         "chest": ((.082, 0., .400), (.206, 0., .406), "spine"),
         "neck": ((.206, 0., .406), (.284, 0., .491), "chest"),
-        "head": ((.284, 0., .491), (.420, 0., .493), "neck"),
+        "head": ((.284, 0., .490), (.420, 0., .478), "neck"),
         "tail": ((-.252, 0., .410), (-.371, 0., .468), "pelvis"),
         "tail_tip": ((-.371, 0., .468), (-.509, 0., .511), "tail"),
     }
     for sign in (-1, 1):
-        bones[f"ear{sign:+}"] = ((.274, sign * .057, .545), (.242, sign * .110, .466), "head")
+        bones[f"ear{sign:+}"] = ((.279, sign * .055, .545), (.270, sign * .103, .473), "head")
     for spec in DOG_LEGS:
         hip = np.array([spec.x, spec.y * .79, .341])
         ankle = np.array([spec.x, spec.y, SOLE_TO_ANKLE_M])
@@ -75,47 +75,47 @@ def _bone_specs():
 def _anatomy(bones):
     trunk = [
         (-.301, 0., .376, .009, .015), (-.280, 0., .366, .067, .063),
-        (-.248, 0., .362, .098, .089), (-.202, 0., .360, .108, .097),
-        (-.143, 0., .367, .100, .089), (-.085, 0., .376, .082, .077),
-        (-.023, 0., .371, .083, .077), (.035, 0., .362, .099, .095),
-        (.096, 0., .360, .109, .101), (.149, 0., .363, .105, .108),
-        (.196, 0., .384, .091, .096), (.234, 0., .396, .074, .077),
+        (-.248, 0., .363, .092, .088), (-.202, 0., .362, .103, .095),
+        (-.143, 0., .373, .096, .087), (-.085, 0., .386, .078, .073),
+        (-.023, 0., .383, .080, .076), (.035, 0., .370, .095, .094),
+        (.096, 0., .367, .107, .106), (.149, 0., .367, .103, .113),
+        (.196, 0., .386, .089, .098), (.234, 0., .398, .072, .075),
         (.267, 0., .402, .047, .045), (.278, 0., .407, .011, .014),
     ]
     neck = [
-        (.136, 0., .345, .046, .047), (.173, 0., .378, .086, .077),
-        (.211, 0., .422, .077, .081), (.242, 0., .452, .065, .071),
-        (.264, 0., .479, .059, .067), (.284, 0., .503, .054, .056),
+        (.136, 0., .346, .046, .047), (.173, 0., .382, .082, .077),
+        (.211, 0., .420, .074, .075), (.242, 0., .447, .066, .066),
+        (.264, 0., .471, .060, .063), (.284, 0., .497, .056, .053),
         (.303, 0., .517, .024, .026),
     ]
     head = [
-        (.215, 0., .494, .009, .015), (.237, 0., .498, .049, .052),
-        (.264, 0., .508, .068, .061), (.292, 0., .513, .073, .060),
-        (.317, 0., .509, .072, .054), (.338, 0., .502, .068, .045),
-        (.359, 0., .486, .057, .034), (.382, 0., .478, .054, .031),
-        (.410, 0., .476, .047, .028), (.432, 0., .475, .036, .023),
-        (.449, 0., .475, .031, .019),
-        (.460, 0., .475, .016, .014),
+        (.215, 0., .490, .009, .015), (.237, 0., .495, .045, .049),
+        (.264, 0., .506, .063, .057), (.292, 0., .510, .070, .059),
+        (.313, 0., .506, .072, .053), (.336, 0., .498, .066, .048),
+        (.352, 0., .485, .059, .041), (.374, 0., .473, .053, .033),
+        (.399, 0., .470, .046, .028), (.422, 0., .471, .039, .023),
+        (.438, 0., .474, .030, .019), (.449, 0., .475, .015, .013),
     ]
     tail = [
-        (-.247, 0., .409, .035, .033), (-.288, 0., .429, .034, .033),
-        (-.330, 0., .452, .028, .028), (-.372, 0., .471, .023, .023),
-        (-.414, 0., .488, .019, .019), (-.457, 0., .506, .014, .014),
-        (-.488, 0., .512, .010, .011), (-.511, 0., .510, .004, .004),
-        (-.516, 0., .509, .002, .002),
+        (-.247, 0., .410, .033, .032), (-.288, 0., .425, .031, .032),
+        (-.330, -.004, .443, .025, .027), (-.372, -.007, .461, .021, .024),
+        (-.414, -.005, .480, .018, .020), (-.455, .002, .499, .013, .015),
+        (-.481, .010, .518, .009, .012), (-.497, .016, .531, .004, .005),
+        (-.501, .019, .535, .002, .002),
     ]
     profiles = [(trunk, (0., 1., 0.)), (neck, (0., 1., 0.)),
                 (head, (0., 1., 0.)), (tail, (0., 1., 0.))]
     for sign in (-1, 1):
+        tilt = .004 * sign
         ear = [
-            (.271, sign * .046, .548, .024, .016),
-            (.269, sign * .067, .552, .037, .016),
-            (.263, sign * .088, .546, .043, .014),
-            (.253, sign * .107, .526, .038, .012),
-            (.247, sign * .112, .498, .031, .010),
-            (.242, sign * .111, .472, .023, .009),
-            (.246, sign * .104, .454, .014, .006),
-            (.250, sign * .098, .448, .005, .003),
+            (.273, sign * .044, .545, .025, .014),
+            (.270, sign * .066, .552 + tilt, .036, .013),
+            (.271, sign * .086, .549 + tilt, .037, .011),
+            (.276, sign * .102, .535 + tilt, .031, .009),
+            (.277, sign * .110, .514 + tilt, .024, .007),
+            (.274, sign * .108, .492 + tilt, .017, .006),
+            (.269, sign * .100, .478 + tilt, .009, .004),
+            (.266, sign * .096, .473 + tilt, .003, .0025),
         ]
         profiles.append((ear, (1., 0., 0.)))
     for spec in DOG_LEGS:
@@ -129,20 +129,20 @@ def _anatomy(bones):
         shoulder = hip - .27 * upper
         side = (0., 1., 0.)
         profiles.append(([
-            (*shoulder, .036, .053), (*hip, .048 if front else .057, .071 if front else .089),
-            (*(hip + .28 * upper), .043 if front else .053, .060 if front else .076),
-            (*(hip + .64 * upper), .032 if front else .035, .041 if front else .047),
-            (*knee, .027, .030), (*(knee + .18 * lower), .025, .026),
-            (*(knee + .44 * lower), .022, .023),
-            (*(knee + .73 * lower), .0185, .0200), (*ankle, .020, .021),
-            (*(ankle + .060 * lower), .018, .018),
+            (*shoulder, .035, .051), (*hip, .044 if front else .053, .067 if front else .081),
+            (*(hip + .28 * upper), .036 if front else .046, .054 if front else .069),
+            (*(hip + .64 * upper), .028 if front else .034, .036 if front else .044),
+            (*knee, .024, .025), (*(knee + .18 * lower), .022, .024),
+            (*(knee + .44 * lower), .020, .021),
+            (*(knee + .73 * lower), .0165, .018), (*ankle, .018, .019),
+            (*(ankle + .060 * lower), .016, .016),
         ], side))
         x, y, _ = ankle
         profiles.append(([
-            (x - .035, y, .023, .010, .010), (x - .025, y, .026, .026, .0255),
-            (x - .006, y, .025, .030, .025), (x + .018, y, .021, .032, .025),
-            (x + .038, y, .018, .030, .020), (x + .052, y, .016, .021, .016),
-            (x + .058, y, .016, .005, .007),
+            (x - .031, y, .019, .009, .010), (x - .019, y, .019, .020, .020),
+            (x, y, .019, .025, .022), (x + .019, y, .017, .028, .020),
+            (x + .035, y, .015, .026, .016), (x + .044, y, .014, .019, .013),
+            (x + .051, y, .014, .007, .007),
         ], side))
     return profiles
 
@@ -164,7 +164,7 @@ def _build_surface(bpy, bones, coat):
     mesh.to_mesh(source.data)
     mesh.free()
     bpy.context.view_layer.objects.active = source
-    source.data.remesh_voxel_size = .0047
+    source.data.remesh_voxel_size = .0042
     bpy.ops.object.voxel_remesh()
     smooth = source.modifiers.new("Smooth the anatomical union", 'SMOOTH')
     smooth.factor, smooth.iterations = .95, 6
@@ -175,6 +175,13 @@ def _build_surface(bpy, bones, coat):
     source.data.vertices.foreach_get("co", points)
     points = points.reshape(-1, 3).astype(np.float64)
     points[:, 2] = np.maximum(points[:, 2] - .002 * (1. - _ease(.003, .023, points[:, 2])), 0.)
+    x, y, z = points.T
+    for leg in DOG_LEGS:
+        front = _ease(leg.x + .014, leg.x + .039, x) * _ease(.009, .025, z)
+        front *= 1. - _ease(leg.x + .051, leg.x + .061, x)
+        width = (y - leg.y) / .029
+        grooves = (.5 + .5 * np.cos(4. * np.pi * width)) ** 3
+        z -= .0036 * front * (1. - _ease(.029, .046, z)) * grooves * (np.abs(width) < 1.)
     source.data.vertices.foreach_set("co", points.astype(np.float32).ravel())
     source.data.update()
     source.data.polygons.foreach_set("use_smooth", np.ones(len(source.data.polygons), dtype=bool))
@@ -201,8 +208,8 @@ def _skin_weights(points, bones):
     weights["tail_tip"] = tail * tip
 
     for sign in (-1, 1):
-        ear = (_ease(.061, .096, y * sign) * (1. - _ease(.286, .313, x))
-               * _ease(.438, .475, z))
+        ear = (_ease(.063, .095, y * sign) * (1. - _ease(.286, .319, x))
+               * _ease(.460, .491, z))
         for name in ("head", "neck", "chest"):
             weights[name] *= 1. - ear
         weights[f"ear{sign:+}"] = ear
@@ -264,28 +271,31 @@ def _bind(mesh, rig, weights):
 
 def _coat_colors(vertices):
     x, y, z = vertices.T
-    marbling = .55 * np.sin(43 * x - 18 * y + 27 * z) + .23 * np.sin(87 * z + 42 * y)
-    saddle = 1. - _ease(.79, 1.12, ((x + .173) / .153) ** 2 + ((z - .433) / .126) ** 2 + .17 * marbling)
-    bib = _ease(.118, .250, x) * (1. - _ease(.319, .474, z))
-    cap = _ease(.219, .275, x) * _ease(.471, .529, z)
-    blaze = (1. - _ease(.012, .027, np.abs(y))) * _ease(.314, .371, x)
-    ear = _ease(.062, .096, np.abs(y)) * _ease(.423, .469, z) * (1. - _ease(.284, .318, x))
-    muzzle = _ease(.354, .448, x) * (1. - _ease(.484, .519, z))
-    paws = 1. - _ease(.061, .181, z + .009 * marbling)
-    patch = np.maximum(saddle, cap * (1. - blaze))
-    base = np.asarray([.514, .308, .146])
-    chest = np.asarray([.738, .641, .489])
-    russet = np.asarray([.250, .091, .033])
-    dark_ear = np.asarray([.146, .049, .023])
-    mixed = base + patch[:, None] * (russet - base)
-    mixed += np.maximum.reduce([bib, paws, muzzle, blaze * cap])[:, None] * (chest - mixed)
-    mixed += ear[:, None] * (dark_ear - mixed)
-    lip_height = .451 + .021 * _ease(.386, .459, x)
+    marbling = (.53 * np.sin(41 * x - 39 * y + 32 * z) + .27 * np.sin(81 * z + 75 * y)
+                + .20 * np.sin(118 * x + 81 * y - 45 * z))
+    saddle = 1. - _ease(.78, 1.09, ((x + .185) / .272) ** 2 + ((z - .452) / .121) ** 2
+                       + .17 * marbling + .27 * y)
+    tail = (1. - _ease(-.315, -.230, x)) * _ease(.391, .436, z)
+    tail_tip = 1. - _ease(-.455, -.422, x + .005 * marbling)
+    bib = _ease(.132, .232, x + .012 * marbling) * (1. - _ease(.394, .458, z))
+    bib *= 1. - _ease(.033, .091, np.abs(y))
+    blaze = (1. - _ease(.013, .023, np.abs(y + .006 * np.sin(25 * x + 18 * z))))
+    blaze *= _ease(.291, .357, x) * _ease(.487, .511, z)
+    ear = _ease(.065, .104, np.abs(y)) * _ease(.457, .485, z) * (1. - _ease(.290, .332, x))
+    muzzle = _ease(.353, .419, x) * (1. - _ease(.467, .495, z + .007 * marbling))
+    paws = 1. - _ease(.055, .089, z + .013 * marbling + .12 * y)
+    base = np.asarray([.321, .141, .053])
+    cream = np.asarray([.58, .465, .335])
+    dark = np.asarray([.076, .041, .022])
+    mixed = base + np.maximum(saddle, tail * .86)[:, None] * (dark - base)
+    mixed += np.maximum.reduce([bib, paws, muzzle, blaze, tail_tip])[:, None] * (cream - mixed)
+    mixed += ear[:, None] * (np.asarray([.127, .050, .026]) - mixed)
+    lip_height = .445 + .019 * _ease(.365, .444, x)
     lip = ((1. - _ease(.0012, .0047, np.abs(z - lip_height)))
-           * _ease(.371, .403, x) * (1. - _ease(.451, .469, x))
+           * _ease(.351, .381, x) * (1. - _ease(.436, .456, x))
            * _ease(.018, .031, np.abs(y)))
-    mixed += .82 * lip[:, None] * (np.asarray([.041, .020, .014]) - mixed)
-    mixed *= (.962 + .066 * marbling + .047 * np.sin(113 * x + 134 * z - 67 * y))[:, None]
+    mixed += .76 * lip[:, None] * (np.asarray([.029, .015, .010]) - mixed)
+    mixed *= (.92 + .13 * marbling + .053 * np.sin(113 * x + 134 * z - 67 * y))[:, None]
     return mixed
 
 
@@ -304,12 +314,13 @@ def _groom(bpy, surface, rig, coat, points, weights, bone_names, colors, seed):
     triangles = points[indices]
     centers = triangles.mean(axis=1)
     # Leave the sole, muzzle margins and eyelids free from silhouette hairs.
-    mask = (centers[:, 2] > .022) & (centers[:, 0] < .432)
-    eyes = (centers[:, 0] > .322) & (centers[:, 2] > .488) & (np.abs(centers[:, 1]) > .049)
+    mask = (centers[:, 2] > .023) & (centers[:, 0] < .440)
+    eyes = ((np.abs(centers[:, 0] - .326) < .018) & (np.abs(centers[:, 2] - .502) < .013)
+            & (np.abs(centers[:, 1]) > .052))
     indices, triangles = indices[mask & ~eyes], triangles[mask & ~eyes]
     cross = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])
     areas = np.linalg.norm(cross, axis=1)
-    choice = rng.choice(len(indices), 22000, p=areas / areas.sum())
+    choice = rng.choice(len(indices), 32000, p=areas / areas.sum())
     normals = cross[choice] / areas[choice, None]
     uv = rng.random((len(choice), 2))
     uv = np.where(uv.sum(axis=1, keepdims=True) > 1, 1 - uv, uv)
@@ -319,15 +330,21 @@ def _groom(bpy, surface, rig, coat, points, weights, bone_names, colors, seed):
     fur_weights = np.einsum("ij,ijk->ik", factors, weights[triangle_ids])
     fur_colors = np.einsum("ij,ijk->ik", factors, colors[triangle_ids])
     flow = np.broadcast_to([-.88, 0., -.37], normals.shape).copy()
-    flow[roots[:, 0] > .340] = (.87, 0., -.19)
+    flow[roots[:, 0] > .337] = (.87, 0., -.19)
     flow[roots[:, 2] < .215] = (-.07, 0., -.98)
+    ears = (np.abs(roots[:, 1]) > .085) & (roots[:, 2] > .470)
+    flow[ears] = (-.19, 0., -.93)
     flow -= (flow * normals).sum(axis=1, keepdims=True) * normals
-    direction = flow + .40 * normals + rng.normal(0., .13, flow.shape)
+    direction = flow + .33 * normals + rng.normal(0., .12, flow.shape)
     direction /= np.linalg.norm(direction, axis=1, keepdims=True)
-    length = rng.uniform(.0017, .0054, (len(roots), 1))
-    length *= (1. + .25 * (roots[:, 0] < -.289))[:, None]
+    x, y, z = roots.T
+    ruff = _ease(.151, .233, x) * (1. - _ease(.316, .351, x)) * (1. - _ease(.451, .487, z))
+    brushed = .5 + .5 * np.sin(79 * x - 163 * y + 55 * z)
+    length = rng.uniform(.0026, .0088, len(roots)) * (.82 + .32 * brushed + .85 * ruff)
+    length *= np.where(x > .333, .57, np.where(x < -.301, 1.37, 1.))
+    length = length[:, None]
     width = np.cross(direction, normals)
-    width *= rng.uniform(.000085, .000185, (len(roots), 1))
+    width *= rng.uniform(.000087, .000214, (len(roots), 1))
     tip = roots + length * direction
     mid = roots + .47 * length * direction + .07 * length * normals
     vertices = np.stack((roots - width, roots + width, mid + .62 * width, mid - .62 * width, tip), axis=1)
@@ -335,7 +352,7 @@ def _groom(bpy, surface, rig, coat, points, weights, bone_names, colors, seed):
     faces = (starts + [0, 1, 2, 3]).tolist() + (starts + [3, 2, 4]).tolist()
     fibers = mesh_object(bpy, "Terrier short coat fibres", vertices.reshape(-1, 3).tolist(),
                          faces, coat)
-    fur_colors *= rng.uniform(.71, 1.15, (len(roots), 1))
+    fur_colors *= rng.uniform(.54, 1.27, (len(roots), 1))
     _color_attribute(fibers, np.repeat(fur_colors, 5, axis=0))
     _bind(fibers, rig, dict(zip(bone_names, np.repeat(fur_weights, 5, axis=0).T)))
 
@@ -365,21 +382,21 @@ def _details(bpy, rig):
     from .blender_life import _sphere
     from .blender_scene import material
 
-    nose = material(bpy, "Terrier wet nose", (.031, .018, .014), .38,
-                    surface_noise=(265., .24, .002))
-    nostril = material(bpy, "Terrier nostrils", (.018, .010, .008), .58)
-    socket = material(bpy, "Terrier thin dark eyelids", (.081, .033, .019), .67)
-    iris = material(bpy, "Terrier brown iris", (.116, .055, .022), .19)
-    pupil = material(bpy, "Terrier dark cornea", (.018, .010, .007), .13)
+    nose = material(bpy, "Terrier wet nose", (.025, .017, .014), .36,
+                    surface_noise=(322., .34, .0011))
+    nostril = material(bpy, "Terrier nostrils", (.010, .006, .005), .68)
+    socket = material(bpy, "Terrier thin dark eyelids", (.059, .025, .016), .66)
+    iris = material(bpy, "Terrier brown iris", (.067, .029, .012), .26)
+    pupil = material(bpy, "Terrier dark cornea", (.011, .006, .004), .19)
     spheres = [
-        ("Leathery nose", (.456, 0., .478), (.019, .032, .016), nose),
+        ("Leathery nose", (.447, 0., .477), (.017, .031, .015), nose),
     ]
     for sign in (-1, 1):
         spheres.extend([
-            ("Nostril", (.469, .015 * sign, .481), (.0045, .0075, .003), nostril),
-            ("Eye rim", (.328, .065 * sign, .510), (.0146, .0073, .0112), socket),
-            ("Amber iris", (.332, .068 * sign, .510), (.0117, .0066, .0090), iris),
-            ("Reflective pupil", (.335, .072 * sign, .5105), (.0077, .0047, .0075), pupil),
+            ("Nostril", (.460, .015 * sign, .480), (.0033, .0063, .0024), nostril),
+            ("Eye rim", (.324, .065 * sign, .507), (.0152, .0068, .0087), socket),
+            ("Brown iris", (.328, .067 * sign, .507), (.0104, .0063, .0072), iris),
+            ("Reflective pupil", (.330, .071 * sign, .5072), (.0069, .0036, .0062), pupil),
         ])
     for name, location, scale, mat in spheres:
         detail = _sphere(bpy, name, None, location, scale, mat)
@@ -424,7 +441,8 @@ class SkinnedDog:
             _, _, parent = self.bones[name]
             motion[name] = motion.get(parent, Matrix.Identity(4)) @ transform
             targets[name] = motion[name] @ rest[name].matrix_local
-        for name, leg in gait.legs.items():
+        for spec in DOG_LEGS:
+            name, leg = spec.name, gait.legs[spec.name]
             joints = (leg.hip, leg.knee, leg.ankle)
             for suffix, start, end in zip((".upper", ".lower"), joints, joints[1:]):
                 full_name = name + suffix
@@ -437,6 +455,11 @@ class SkinnedDog:
                 targets[full_name] = matrix
             paw = name + ".paw"
             targets[paw] = rest[paw].matrix_local.copy()
+            if not leg.planted:
+                step = (root.distance / STRIDE_M + spec.phase) % 1.
+                flight = (step - STANCE_FRACTION) / (1. - STANCE_FRACTION)
+                pitch = (.82 - 1.65 * flight) * np.sin(np.pi * flight) ** 2
+                targets[paw] = Matrix.Rotation(pitch, 4, 'Y') @ targets[paw]
             targets[paw].translation = leg.ankle
 
         # Convert the solved global pose into bone-local channels. This avoids
@@ -457,14 +480,40 @@ def make_dog(bpy, seed):
 
     bones = _bone_specs()
     rig = _rig(bpy, bones)
-    coat = material(bpy, "Terrier fawn coat", (.514, .308, .146), .72,
-                    surface_noise=(460., .25, .0018), grain=(.56, 1.4, 1.5))
+    coat = material(bpy, "Terrier coarse tricolor coat", (.321, .141, .053), .73)
     nodes, links = coat.node_tree.nodes, coat.node_tree.links
     attribute = nodes.new("ShaderNodeVertexColor")
     attribute.layer_name = "Coat"
     principled = nodes.get("Principled BSDF")
-    links.new(attribute.outputs["Color"], principled.inputs["Base Color"])
-    principled.inputs["Sheen Weight"].default_value = .18
+    coords = nodes.new("ShaderNodeTexCoord")
+    stretch = nodes.new("ShaderNodeVectorMath")
+    stretch.operation = "MULTIPLY"
+    stretch.inputs[1].default_value = (2.70, 5.5, 4.4)
+    links.new(coords.outputs["Generated"], stretch.inputs[0])
+    grain = nodes.new("ShaderNodeTexNoise")
+    grain.inputs["Scale"].default_value = 56.
+    grain.inputs["Detail"].default_value = 2.
+    links.new(stretch.outputs["Vector"], grain.inputs["Vector"])
+    tones = nodes.new("ShaderNodeValToRGB")
+    tones.color_ramp.elements[0].position = .18
+    tones.color_ramp.elements[0].color = (.57, .53, .48, 1.)
+    tones.color_ramp.elements[1].position = .81
+    tones.color_ramp.elements[1].color = (1.20, 1.15, 1.09, 1.)
+    links.new(grain.outputs["Fac"], tones.inputs["Fac"])
+    mix = nodes.new("ShaderNodeMixRGB")
+    mix.blend_type = "MULTIPLY"
+    mix.inputs[0].default_value = 1.
+    links.new(attribute.outputs["Color"], mix.inputs[1])
+    links.new(tones.outputs["Color"], mix.inputs[2])
+    links.new(mix.outputs[0], principled.inputs["Base Color"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = .27
+    bump.inputs["Distance"].default_value = .00125
+    links.new(grain.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], principled.inputs["Normal"])
+    principled.inputs["Sheen Weight"].default_value = .25
+    principled.inputs["Sheen Tint"].default_value = (.61, .43, .26, 1.)
+    principled.inputs["Sheen Roughness"].default_value = .51
     surface, points = _build_surface(bpy, bones, coat)
     weights = _skin_weights(points, bones)
     colors = _coat_colors(points)

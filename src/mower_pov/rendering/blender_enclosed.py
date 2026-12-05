@@ -87,7 +87,7 @@ def make_angled_flower_beds(bpy, lawn, grade, rng):
     return _flowers(bpy, rng, roots) if roots else None
 
 
-def make_toy_truck(bpy, footprint, grade, body, trim):
+def make_toy_truck(bpy, footprint, grade, body, trim, parent=None):
     """Model a toy dump truck inside the rectangular registered solid."""
     x, y = footprint.mean(axis=0)
     length, width = np.ptp(footprint, axis=0)
@@ -97,12 +97,13 @@ def make_toy_truck(bpy, footprint, grade, body, trim):
     bucket = material(bpy, "Scratched polypropylene truck bed", (.032, .071, .152), .55,
                       surface_noise=(208, .21, .001))
     lamp = material(bpy, "Cream colored molded toy headlamps", (.72, .62, .37), .43)
+    attachment = {"parent": parent} if parent is not None else {}
 
     def part(name, center, size, surface, bevel=.004):
         dx, dy, z = center
         sx, sy, sz = size
         box(bpy, "Toy dump truck " + name, (x + dx * length, y + dy * width, grade + z),
-            (sx * length, sy * width, sz), surface, bevel)
+            (sx * length, sy * width, sz), surface, bevel, **attachment)
 
     part("chassis", (0, 0, .059), (.87, .64, .039), tires)
     part("cab", (-.234, 0, .111), (.377, .67, .109), trim, .010)
@@ -121,9 +122,9 @@ def make_toy_truck(bpy, footprint, grade, body, trim):
             outer = grade + radius
             start = (axle_x, y + side * .289 * width, outer)
             end = (axle_x, y + side * .460 * width, outer)
-            tube(bpy, "Toy dump truck rubber wheel", start, end, radius, radius, tires, 18)
+            tube(bpy, "Toy dump truck rubber wheel", start, end, radius, radius, tires, 18, **attachment)
             hub = (axle_x, y + side * .484 * width, outer)
-            tube(bpy, "Toy dump truck amber hub", end, hub, radius * .55, radius * .55, trim, 14)
+            tube(bpy, "Toy dump truck amber hub", end, hub, radius * .55, radius * .55, trim, 14, **attachment)
 
 
 def make_split_level_deck(bpy, lawn, grade):

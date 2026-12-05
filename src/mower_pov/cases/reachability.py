@@ -95,7 +95,8 @@ def _solid_proof(spec, regions, grid):
     forbidden_surfaces = tuple(region for region in regions.regions
                                if region.kind == "solid" or
                                (spec.task == "enclosed" and region.kind == "drivable") or
-                               (spec.task in {"product", "efficient-product"} and region.kind == "grass"))
+                               (spec.task in {"product", "efficient-product", "perception-product"}
+                                and region.kind == "grass"))
     if gap <= 1e-10 or not forbidden_surfaces:
         return proven
     row, col = np.nonzero(grid.target_mask)

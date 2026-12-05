@@ -281,7 +281,8 @@ def _result(records, route, observations, actions, events, checkpoint, outcome):
 
 def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCheckpoint | None = None,
                    stop_tick: int | None = None, stop_when_complete: bool = False,
-                   hedgehog_detour: Callable[[Pose, Pose], Sequence[Segment]] | None = None) -> DynamicReplay:
+                   hedgehog_detour: Callable[[Pose, Pose], Sequence[Segment]] | None = None,
+                   observer: Callable | None = None, wait_for_world: bool = True) -> DynamicReplay:
     """Execute world-space route primitives using sampled observations only.
 
     Resumed motion includes the checkpoint row. Observations, actions and events
@@ -293,11 +294,15 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
     first detour is selected, after which the checkpoint retains the route.
     The same observation controller guards the detour.
     """
+    if observer is not None and checkpoint is not None:
+        raise ValueError("visual observers replay from tick zero to rebuild their map history")
     route = prepare_route(nominal, spec.robot)
     programs, actors, gates = prepare_actor_events(spec)
     controller = YieldController(spec.robot, spec.animal_keepout_m, spec.clearance_m,
                                  spec.clear_confirm_s, spec.rotor_stop_hold_s)
     identity = _identity(spec, nominal)
+    if observer is not None:
+        identity = sha256(_json([identity, "visual-observer-v1", wait_for_world])).hexdigest()
     if hedgehog_detour is not None:
         if spec.task != "product":
             raise ValueError("a hedgehog detour is only valid for a product task")
@@ -339,9 +344,12 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
             world = replace(world, actors=actors, event_states=gates)
             events.extend(triggered)
             if tick % _OBSERVATION_INTERVAL == 0:
-                observation, history = sample_observation(
-                    world, history, tick / WORLD_HZ, spec.observation_faults
-                )
+                if observer is None:
+                    observation, history = sample_observation(
+                        world, history, tick / WORLD_HZ, spec.observation_faults
+                    )
+                else:
+                    observation, history = observer(world, history, tick / WORLD_HZ)
                 observations.append(observation)
             if tick % _POLICY_INTERVAL == 0:
                 feedback = DriveFeedback(world.v_mps, world.omega_radps, world.rotor_fraction,
@@ -378,9 +386,9 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
         records.append((world, action.blade_command, *_visible_modes(world, safety), safety.blocked_by))
         if (stop_when_complete and stop_tick is None and tick % _OBSERVATION_INTERVAL == 0
                 and world.progress.complete and _settled(spec, world, action)
-                and all(actor.active_event is None for actor in world.actors)
-                and all(program.start_tick is None or state.count
-                        for program, state in zip(programs, world.event_states, strict=True))):
+                and (not wait_for_world or all(actor.active_event is None for actor in world.actors)
+                     and all(program.start_tick is None or state.count
+                             for program, state in zip(programs, world.event_states, strict=True)))):
             break
 
     finish = ReplayCheckpoint(identity, world, history, observation, safety, action,

@@ -118,7 +118,7 @@ def _reference_motion(spec):
         route.go(east_end, route.y, .25, True, "reference-north-work-lane")
         route.go(east_end, y0 + .48, .16, False, "reference-confined-headland")
         route.go(x0 + .51, y0 + .48, .25, True, "reference-south-work-lane")
-    elif spec.task in {"product", "efficient-product"}:
+    elif spec.task in {"product", "efficient-product", "perception-product"}:
         from .product_dock import WORK_START, departure_legs
 
         route = RouteBuilder(WORK_START)
@@ -264,7 +264,7 @@ def _actor_margin(spec, trajectory, story):
     local = np.stack((forward, lateral), axis=-1)
     edge = np.abs(local) - half
     signed = np.linalg.norm(np.maximum(edge, 0), axis=-1) + np.minimum(edge.max(axis=-1), 0)
-    gap = signed - np.asarray([actor.radius_m + (spec.clearance_m if actor.kind == "ball"
+    gap = signed - np.asarray([actor.radius_m + (spec.clearance_m if actor.kind in {"ball", "toy"}
                                                  else spec.animal_keepout_m) for actor in spec.actors])
     change = np.linalg.norm(np.diff(delta, axis=0), axis=-1) + corner * np.abs(np.diff(yaw))[:, None]
     lower = np.minimum(gap[:-1], gap[1:]) - .5 * change
@@ -444,6 +444,10 @@ def run_hero(spec, combined_policy="joint"):
         from .efficient_product import run_efficient_product
 
         plan, replay, enclosed = run_efficient_product(spec, regions, reference.grid)
+    elif spec.task == "perception-product":
+        from .perception_product import run_perception_product
+
+        plan, replay, enclosed = run_perception_product(spec, regions, reference.grid)
     else:
         try:
             plan = _plan(spec, regions, reference, combined_policy)
@@ -582,6 +586,29 @@ def run_hero(spec, combined_policy="joint"):
               and product["docking"]["blade_fully_stopped_before_dock"])
         product["reachable_coverage_lower_bound"] = (
             metrics.target_cut_area_m2/(metrics.target_area_m2-metrics.proven_unreachable_area_m2))
+    elif enclosed is not None and spec.task == "perception-product":
+        product = enclosed
+        perception = product["perception"]
+        check("first_safe_entry_begins_a_cutting_row", product["work_start_s"] < 20.
+              and product["travelling_footprint_stayed_in_lawn_while_cutting"])
+        check("toy_absent_from_initial_map", perception["initially_unmapped"])
+        check("toy_detected_and_relocated_from_pixels", perception["distinct_map_centres_m"] >= .16
+              and perception["estimated_footprint_contains_toy"])
+        check("visual_mapping_handoff_replayed_exactly", product["prefix_identical"])
+        check("visual_track_precedes_mapper_and_avoids_toy",
+              perception["first_seen_s"] < perception["handoff_s"] and perception["no_toy_trim"])
+        check("observed_relocation_releases_the_infield_for_repair",
+              perception["relocation_reacquired"]
+              and perception["repair_map_observed_s"] <= product["primary_stop_s"]
+              and product["infield_repair_added_m2"] > .5)
+        check("hedgehog_causes_a_settled_yield", product["hedgehog_interaction"]["performed"])
+        check("moving_actor_paths_clear_static_props",
+              all(gap >= spec.clearance_m for gap in product["actor_static_clearance_m"].values()))
+        check("known_planter_is_the_only_locally_trimmed_solid", product["planter_trim_added_m2"] > .01
+              and perception["no_toy_trim"])
+        check("adaptive_edge_work_and_docking", product["outer_perimeter"]["closed"]
+              and product["outer_added_m2"] > .15 and product["docking"]["contact"]
+              and product["docking"]["blade_fully_stopped_before_dock"])
     elif enclosed is not None:
         wheels_on_lawn = np.all(grass_mask(regions, cut.wheel_contact_xy_m))
         angled = len(enclosed["new_trim_area_by_side_m2"]) > 4

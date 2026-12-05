@@ -138,14 +138,18 @@ def _map_base(regions, projection, dock_xy):
 
 def _phase_labels(stage, actions, frame_times_s):
     docking = stage["docking"]
-    main = "弓字主扫" if stage.get("strategy") == "coverage-first-parallel" else "内部主扫"
+    main = "弓字主扫" if stage.get("strategy") in {"coverage-first-parallel", "vision-mapped-precision"} else "内部主扫"
     stages = [(0., "待命"), (stage["undock_s"], "出桩入场"), (stage["work_start_s"], main)]
     if stage["recovery_start_s"] is not None:
         stages.append((stage["recovery_start_s"], "回访补割"))
     if "obstacle_trim_start_s" in stage:
-        stages.append((stage["obstacle_trim_start_s"], "障碍修边"))
-    inner = "内圈修边" if "obstacle_trim_start_s" in stage else "内边修整"
-    stages.extend(((stage["inner_start_s"], inner), (stage["trim_start_s"], "外圈修边"),
+        label = "花坛修边" if stage.get("perception") else "障碍修边"
+        stages.append((stage["obstacle_trim_start_s"], label))
+    inner = ("内缘补割" if stage.get("perception") else "内圈修边"
+             if "obstacle_trim_start_s" in stage else "内边修整")
+    if stage["inner_done_s"] > stage["inner_start_s"]:
+        stages.append((stage["inner_start_s"], inner))
+    stages.extend(((stage["trim_start_s"], "外圈修边"),
                    (stage["return_start_s"], "返航"), (docking["corridor_start_s"], "低速对接"),
                    (docking["charging_start_s"], "对接充电")))
     stage_start, stage_names = zip(*stages)
@@ -155,7 +159,8 @@ def _phase_labels(stage, actions, frame_times_s):
     status = {"BRAKE": "正在刹停", "WAIT": "停车避让", "CLEAR_CONFIRM": "确认通行", "DETOUR": "绕行改道"}
     for i, index in enumerate(current):
         if index >= 0 and (label := status.get(actions[index]["mode"])):
-            phases[i] = label
+            actor = actions[index]["blocked_by"]
+            phases[i] = {"hedgehog":"刺猬让行", "dog":"小狗让行", "toy-truck":"视觉障碍避让"}.get(actor,label)
     return phases
 
 
@@ -183,6 +188,11 @@ class ProductMinimap:
                               for coordinate in trajectory.position_m[:, :2].T])
         self.xy_px = projection.project(xy)
         self.yaw = np.interp(self.frame_times_s, time, trajectory.unwrapped_yaw)
+        self.toy_updates = stage.get("perception", {}).get("map_updates", ())
+        self.toy_times = np.asarray([row["time_s"] for row in self.toy_updates])
+        self.toy_px = [projection.project((row["x_m"], row["y_m"])) for row in self.toy_updates]
+        self.toy_uncertainty_px = [(row["radius_m"] + row["uncertainty_m"])*projection.pixels_per_m
+                                   for row in self.toy_updates]
 
         self.map_base = np.asarray(_map_base(regions, projection, stage["dock_pose"][:2])).reshape(-1, 3)
         self.map_rgb = self.map_base.copy().reshape(MAP_SIZE[1], MAP_SIZE[0], 3)
@@ -208,6 +218,9 @@ class ProductMinimap:
             else:
                 draw.rounded_rectangle((left, 161, left+9, 168), radius=2, fill=color)
             draw.text((left+15, 165), label, font=self.caption, fill=MUTED, anchor="lm")
+        if self.toy_updates:
+            draw.rounded_rectangle((213,160,223,169), radius=3, outline="#86D7F1", width=1)
+            draw.text((228,165), "视觉", font=self.caption, fill=MUTED, anchor="lm")
 
     def frames(self):
         for i, time_s in enumerate(self.frame_times_s):
@@ -225,6 +238,12 @@ class ProductMinimap:
             map_layer.paste(TRAIL, mask=self.trail)
             marker = mower_marker(self.xy_px[i], self.yaw[i])
             draw_map = ImageDraw.Draw(map_layer)
+            seen = int(np.searchsorted(self.toy_times,time_s,side="right")-1)
+            if seen >= 0:
+                x, y = self.toy_px[seen]
+                r = max(4.,self.toy_uncertainty_px[seen])
+                draw_map.ellipse((x-r,y-r,x+r,y+r),outline="#86D7F1",width=2)
+                draw_map.rounded_rectangle((x-4,y-3,x+4,y+3),radius=2,fill="#73C9E3",outline="#101A16")
             draw_map.polygon(_points(marker + (0., 1.)), fill="#101A16", width=3, outline="#101A16")
             draw_map.polygon(_points(marker), fill="#F2F7EB", outline="#263A31")
             draw_map.polygon(_points(marker[[0, 1, -1]]), fill="#DDF2D8")
@@ -233,7 +252,8 @@ class ProductMinimap:
             panel.paste(map_layer, MAP_OFFSET, self.map_mask)
             draw = ImageDraw.Draw(panel)
             phase = self.phase[i]
-            badge = TRAIL if phase in ("正在刹停", "停车避让", "确认通行", "绕行改道") else CUT
+            badge = TRAIL if phase in ("正在刹停", "停车避让", "确认通行", "绕行改道",
+                                       "刺猬让行", "小狗让行", "视觉障碍避让") else CUT
             draw.ellipse((14, 35, 19, 40), fill=badge)
             draw.text((25, 37), phase, font=self.phase_font, fill=MUTED, anchor="lm")
             draw.text((298, 18), f"{self.cut_fraction:.1%}", font=self.value, fill=TEXT, anchor="rm")

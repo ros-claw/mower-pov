@@ -3,7 +3,7 @@
 import numpy as np
 
 from .blender_house import _map_box, _surface_material
-from .blender_scene import _flowers, _foliage, box, material, mesh_object, tube
+from .blender_scene import _animated_mesh, _flowers, _foliage, box, material, mesh_object, tube
 
 
 
@@ -132,8 +132,8 @@ def _west_bench(bpy, bounds, grade, wood):
 
 def _dense_hedges(bpy, rng, clumps):
     """Join the shaded interior of the hedgerow under the individual leaf surfaces."""
-    foliage = material(bpy, "Deep foliage and twigs inside hedge", (.053, .109, .026), .86,
-                       surface_noise=(100, .57, .016))
+    foliage = material(bpy, "Deep foliage and twigs inside hedge", (.033, .063, .015), .94,
+                       surface_noise=(50, .61, .028))
     azimuth = np.linspace(0, 2 * np.pi, 26, endpoint=False)
     bands = np.linspace(.035, np.pi - .035, 15)
     theta, phi = np.meshgrid(azimuth, bands)
@@ -142,7 +142,7 @@ def _dense_hedges(bpy, rng, clumps):
     vertices, faces = [], []
     width = len(azimuth)
     for center, extent in clumps:
-        steps = rng.uniform(.96, 1.04, (len(bands), width, 1))
+        steps = rng.uniform(.91, 1.08, (len(bands), width, 1))
         k = len(vertices)
         vertices.extend((center + extent * globe * steps).reshape(-1, 3))
         for band in range(len(bands) - 1):
@@ -154,6 +154,152 @@ def _dense_hedges(bpy, rng, clumps):
         faces.append(tuple(range(k + len(bands) * width - 1, k + (len(bands) - 1) * width - 1, -1)))
     obj = mesh_object(bpy, "Continuous interior of mature hedgerow", vertices, faces, foliage)
     obj.data.polygons.foreach_set("use_smooth", np.ones(len(faces), dtype=bool))
+
+
+def _orchard(bpy, rng, trees, grade):
+    """Grow the crown from curved leaders, alternating twigs and petioled leaves."""
+    bark = material(bpy, "Grey-brown fissured orchard bark", (.105, .084, .059), .91,
+                    surface_noise=(23, .46, .032), grain=(1.8, 1.8, .22))
+    twigs = material(bpy, "Orchard shoots and leaf stems", (.108, .112, .047), .78)
+    leaves = material(bpy, "Orchard leaf lamina", (.075, .162, .030), .57, translucency=.29)
+    nodes, links = leaves.node_tree.nodes, leaves.node_tree.links
+    pigment = nodes.new("ShaderNodeVertexColor")
+    pigment.layer_name = "Leaf pigments"
+    shader = nodes.get("Principled BSDF")
+    links.new(pigment.outputs['Color'], shader.inputs['Base Color'])
+    links.new(pigment.outputs['Color'], nodes.get("Translucent BSDF").inputs['Color'])
+    shader.inputs['Specular IOR Level'].default_value = .29
+
+    up = np.array([0., 0., 1.])
+    vertices, faces, slots, flex, colors = [], [], [], [], []
+
+    def add(points, polygons, slot, flexibility, pigments=None):
+        first = len(vertices)
+        vertices.extend(points)
+        faces.extend(tuple(first + j for j in polygon) for polygon in polygons)
+        slots.extend([slot] * len(polygons))
+        flex.extend(np.broadcast_to(flexibility, len(points)))
+        colors.extend(pigments if pigments is not None else [(0., 0., 0., 1.)] * len(points))
+
+    def curve(control, t):
+        a, b, c = control
+        return (1. - t) ** 2 * a + 2. * (1. - t) * t * b + t ** 2 * c
+
+    def horizontal(yaw):
+        return np.array([np.cos(yaw), np.sin(yaw), 0.])
+
+    def normalize(vec):
+        return vec / np.linalg.norm(vec)
+
+    def wood(control, radius, flexibility, segments, sides, slot):
+        t = np.linspace(0., 1., segments)
+        points = []
+        ring = np.linspace(0., 2. * np.pi, sides, endpoint=False)
+        a, b, c = control
+        axis = up if abs(normalize(c - a)[2]) < .88 else np.array([1., 0., 0.])
+        eccentricity = rng.uniform(.91, 1.09, sides)
+        for u in t:
+            tangent = normalize((1. - u) * (b - a) + u * (c - b))
+            across = normalize(np.cross(axis, tangent))
+            depth = np.cross(tangent, across)
+            perimeter = np.cos(ring)[:, None] * across + np.sin(ring)[:, None] * depth
+            thickness = np.interp(u, [0., 1.], radius) * eccentricity
+            points.extend(curve(control, u) + thickness[:, None] * perimeter)
+        polygons = [(i * sides + j, i * sides + (j + 1) % sides,
+                     (i + 1) * sides + (j + 1) % sides, (i + 1) * sides + j)
+                    for i in range(segments - 1) for j in range(sides)]
+        polygons.append(tuple(range((segments - 1) * sides, segments * sides)))
+        add(points, polygons, slot, np.repeat(np.interp(t, [0., 1.], flexibility), sides))
+
+    leaf_rows = ((.19, .59), (.40, 1.), (.65, .91), (.85, .56))
+    leaf_faces = [(0, 1, 2), (0, 2, 3)]
+    for i in (1, 4, 7):
+        leaf_faces.extend(((i, i + 3, i + 4, i + 1), (i + 1, i + 4, i + 5, i + 2)))
+    leaf_faces += [(10, 13, 11), (11, 13, 12)]
+
+    def blade(stem, axis, length, young, flexibility):
+        side = normalize(np.cross(up, axis))
+        local_up = np.cross(axis, side)
+        roll = rng.uniform(-.88, .88)
+        side, local_up = (np.cos(roll) * side + np.sin(roll) * local_up,
+                          np.cos(roll) * local_up - np.sin(roll) * side)
+        breadth = length * rng.uniform(.19, .32)
+        droop = length * rng.uniform(.10, .42)
+        twist, asym = rng.uniform(-.22, .22), rng.uniform(-.25, .25)
+        mature_green = np.array([.075, .145, .031])
+        new_green = np.array([.163, .233, .055])
+        green = (mature_green * (1. - young) + new_green * young) * rng.uniform(.61, 1.19)
+        points, tint, movement = [stem], [(*(.78 * green), 1.)], [flexibility]
+        for u, width in leaf_rows:
+            center = stem + u * length * axis - droop * u ** 2 * local_up
+            span = width * (breadth * side + (u - .38) * length * twist * local_up)
+            fold = (.018 + .041 * u) * length * width * local_up
+            points.extend((center - (1. + asym) * span - fold, center,
+                           center + (1. - asym) * span - fold))
+            rib = green * (1.14 - .15 * u) + np.array([.009, .009, .002]) * (1. - u)
+            edge = green * (1.02 + .16 * u)
+            tint.extend(((*edge, 1.), (*rib, 1.), (*(edge * rng.uniform(.89, 1.11)), 1.)))
+            movement.extend([flexibility + .13 * u] * 3)
+        point = stem + length * axis - droop * local_up + (.055 * length) * local_up
+        add([*points, point], leaf_faces, 2, [*movement, flexibility + .13], [*tint, (*green, 1.)])
+
+    for x, y, scale in trees:
+        root = np.array([x, y, grade - .028])
+        z = rng.uniform(2.53, 2.88)
+        trunk = (root, root + scale * np.array([*rng.uniform(-.33, .33, 2), z * .42]),
+                 root + scale * np.array([*rng.uniform(-.24, .24, 2), z]))
+        wood(trunk, (.140 * scale, .015 * scale), (0., .025), 9, 11, 0)
+        turn = rng.uniform(0., 2. * np.pi)
+        for i, trunk_t in enumerate(np.sort(rng.uniform(.56, 1., rng.integers(8, 11)))):
+            yaw = turn + 2.39996 * i + rng.uniform(-.30, .30)
+            direction = horizontal(yaw)
+            branch_root = curve(trunk, trunk_t)
+            reach = rng.uniform(.65, 1.18) * (1.40 - .64 * trunk_t)
+            bend = rng.uniform(.13, .41)
+            branch = (branch_root,
+                      branch_root + scale * (.33 * reach * direction + bend * up),
+                      branch_root + scale * (reach * direction + rng.uniform(.26, .66) * up))
+            branch_flex = (.025 * trunk_t, rng.uniform(.06, .12))
+            radius = scale * rng.uniform(.028, .045) * (1.39 - .64 * trunk_t)
+            wood(branch, (radius, .0035 * scale), branch_flex, 6, 7, 0)
+
+            for j, fork_t in enumerate(np.linspace(.32, .95, rng.integers(3, 6))):
+                fork_yaw = yaw + (-1.) ** j * rng.uniform(.40, 1.49)
+                spread = horizontal(fork_yaw)
+                start = curve(branch, fork_t)
+                reach = scale * rng.uniform(.27, .63)
+                fork = (start, start + .45 * reach * spread + scale * rng.uniform(.07, .21) * up,
+                        start + reach * spread + scale * rng.uniform(-.14, .31) * up)
+                fork_flex = (np.interp(fork_t, [0., 1.], branch_flex), branch_flex[1] + .06)
+                wood(fork, (.012 * scale * (1.05 - .44 * fork_t), .0015 * scale), fork_flex, 4, 6, 0)
+
+                for k, spray_t in enumerate(np.linspace(.26, 1., rng.integers(4, 7))):
+                    spray_yaw = fork_yaw + (-1.) ** k * rng.uniform(.31, 1.43)
+                    shoot = horizontal(spray_yaw)
+                    stem = curve(fork, spray_t)
+                    reach = scale * rng.uniform(.18, .35)
+                    spray = (stem, stem + .51 * reach * shoot + scale * rng.uniform(.05, .17) * up,
+                             stem + reach * shoot + scale * rng.uniform(-.14, .12) * up)
+                    spray_flex = (np.interp(spray_t, [0., 1.], fork_flex), fork_flex[1] + .055)
+                    wood(spray, (.0044 * scale, .00085 * scale), spray_flex, 4, 5, 1)
+
+                    for m, leaf_t in enumerate(np.linspace(.15, .99, rng.integers(10, 15))):
+                        leaf_t += rng.uniform(-.025, .01)
+                        base = curve(spray, leaf_t)
+                        axis = normalize(horizontal(spray_yaw + (-1.) ** m * rng.uniform(.27, 1.38))
+                                         + rng.uniform(-.59, .55) * up)
+                        t = np.interp(leaf_t, [0., 1.], spray_flex)
+                        sheath = base + axis * scale * rng.uniform(.011, .024)
+                        wood((base, (base + sheath) * .5, sheath), (.00135, .00060), (t, t), 2, 4, 1)
+                        length = scale * rng.uniform(.075, .145) * (1.14 - .28 * leaf_t)
+                        young = rng.uniform(0., .90) * leaf_t ** 2
+                        blade(sheath, axis, length, young, t)
+
+    replay = _animated_mesh(bpy, "Orchard branches, twigs and individual leaves", vertices,
+                            faces, slots, [bark, twigs, leaves], flex)
+    attribute = replay.mesh.color_attributes.new(name="Leaf pigments", type="FLOAT_COLOR", domain="POINT")
+    attribute.data.foreach_set("color", np.asarray(colors, dtype="f").ravel())
+    return replay
 
 
 def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, slab):
@@ -190,7 +336,7 @@ def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, s
         for loop in obj.data.loops:
             uv.uv[loop.index].vector = obj.data.vertices[loop.vertex_index].co.xy
 
-    shrubs, blossoms, canopy = [], [], []
+    shrubs, blossoms = [], []
     _pot(bpy, rng, "Glazed porch planter", (max_x + 1.33, min_y - .58),
          grade, .30, glazed, dirt, shrubs, blossoms)
     _pot(bpy, rng, "Earthen terrace planter", (max_x + 1.51, max_y + .52),
@@ -230,27 +376,10 @@ def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, s
                 species = "salvia" if i % 4 < 2 else "daisy"
                 blossoms.append(((*root, grade), rng.uniform(.16, .62), species))
 
-    bark = material(bpy, "Rough orchard bark", (.124, .086, .053), .87,
-                    surface_noise=(25, .46, .052), grain=(1.7, 1.7, .20))
     trees = [(min_x - 1.72, min_y - 1.63, 1.05), (max_x + .76, min_y - 1.79, .80),
              (max_x + 1.57, max_y + 2.03, .96), (min_x - .35, max_y + 2.40, 1.21),
              (min_x - 1.95, max_y + .19, .80)]
-    for x, y, scale in trees:
-        root = np.asarray((x, y, grade - .035))
-        lean = np.asarray((rng.uniform(-.24, .24), rng.uniform(-.23, .23), 2.46)) * scale
-        tube(bpy, "Tapered mature orchard trunk", root, root + lean, .122 * scale, .047 * scale,
-             bark, 11)
-        for i in range(9):
-            angle = i * 2.39996 + rng.uniform(-.20, .20)
-            direction = np.array((np.cos(angle), np.sin(angle), 0.))
-            start = root + lean * rng.uniform(.55, .89)
-            end = root + lean + scale * (direction * rng.uniform(.62, 1.31)
-                                         + [0., 0., rng.uniform(-.13, .90)])
-            tube(bpy, "Spreading timber branch", start, end, .041 * scale, .009 * scale, bark, 7)
-            for j in range(2):
-                offset = np.array([*rng.uniform(-.19, .19, 2), .16 * j]) + direction * .27 * j
-                canopy.append((end + offset, np.array([.65, .58, .47]) * scale,
-                               155, (.053, .145)))
+    orchard = _orchard(bpy, np.random.default_rng(rng.integers(2**63)), trees, grade)
 
     # Dense leaves and a shaded interior hide the ground line between trees.
     hedge_leaves, shade = [], []
@@ -265,10 +394,10 @@ def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, s
             center = np.asarray((*pos, grade + h * .66))
             extent = np.asarray((rng.uniform(.64, .86), rng.uniform(.64, .87), h * .91))
             hedge_leaves.append((center, extent, 490, (.043, .120)))
-            shade.append((center, extent * .81))
+            shade.append((center - [0., 0., .07], extent * [.74, .74, .64]))
     _dense_hedges(bpy, rng, shade)
 
     return [_foliage(bpy, "Perennial leaves around the garden edge", rng, shrubs, leaves, .28),
             _flowers(bpy, rng, blossoms),
-            _foliage(bpy, "Orchard canopy", rng, canopy, leaves, .19),
+            orchard,
             _foliage(bpy, "Individual hedge leaves", rng, hedge_leaves, leaves, .14, shell=True)]

@@ -11,20 +11,30 @@ from ..actors.gait import evaluate_dog
 from ..terrain import sample_height
 from .blender_course import _garden_ball
 from .blender_dog import make_dog
+from .blender_enclosed import make_toy_truck
 from .blender_life import _hedgehog
+from .blender_scene import material
+from ..cases.toy_vision import TOY_FOOTPRINT_M
 
 
 def _apply_dog(actor, terrain, track, time):
     actor.apply(evaluate_dog(time, terrain, track))
 
 
-def _apply_hedgehog(actor, terrain, track, time):
+def _apply_hedgehog(actor, terrain, track, time, mower=None):
     body, head, feet = actor
     pose = track.evaluate(time)
     body.location = (*pose.xy, float(sample_height(terrain, pose.xy)))
     body.rotation_euler.z = pose.heading
     head.rotation_euler = (.025 * np.sin(4.3 * time), .11 * np.sin(7.2 * time) + .08,
                            .08 * np.sin(3.7 * time))
+    if mower is not None:
+        xy = np.array([np.interp(time, mower.time_s, axis) for axis in mower.position_m[:, :2].T])
+        offset = xy-pose.xy
+        alert = float(np.clip((1.65-np.linalg.norm(offset))/.65,0.,1.) * (1.-pose.moving))
+        bearing = (np.arctan2(offset[1],offset[0])-pose.heading+np.pi)%(2*np.pi)-np.pi
+        head.rotation_euler.z += alert * float(np.clip(bearing,-.56,.56))
+        head.rotation_euler.y += alert * (.16 + .07*np.sin(13.5*time))
     for i, (foot, rest_x) in enumerate(zip(feet, (.065, -.094, .065, -.094))):
         phase = pose.distance * 49. + np.pi * (i // 2)
         foot.location.x = rest_x + pose.moving * .023 * np.cos(phase)
@@ -76,11 +86,29 @@ class HeroLife:
             replay(time)
 
 
+def _moving_truck(bpy, terrain, track):
+    rig = bpy.data.objects.new("World-clock toy truck", None)
+    bpy.context.scene.collection.objects.link(rig)
+    length, width = TOY_FOOTPRINT_M
+    footprint = np.array([(-length,-width),(length,-width),(length,width),(-length,width)]) / 2
+    blue = material(bpy, "Scuffed cobalt toy plastic", (.057,.188,.39), .45)
+    yellow = material(bpy, "Sun-worn ochre toy plastic", (.59,.275,.029), .48)
+    make_toy_truck(bpy, footprint, 0., blue, yellow, parent=rig)
+
+    def apply(time):
+        pose = track.evaluate(time)
+        z = float(sample_height(terrain, pose.xy)) + .0015*pose.moving*np.sin(72.*pose.distance)
+        rig.location = (*pose.xy,z)
+
+    return apply
+
+
 def make_hero_life(bpy, bundle, actors):
     terrain = bundle.terrain
     seed = bundle.resolved_config.seed
     irregular = any(region["id"] == "enclosed-lawn" and len(region["polygon_xy_m"]) > 4
                     for region in bundle.manifest["identity"].get("hero_regions", ()))
+    interactive = any(actor["kind"] == "toy" for actor in actors)
     replays = []
     for actor in actors:
         track = story_track(bundle, actor["id"])
@@ -91,7 +119,10 @@ def make_hero_life(bpy, bundle, actors):
             if irregular:
                 # The native mesh's horizontal radius includes quills and the moving snout.
                 hedgehog[0].scale = (actor["radius_m"] / .225,) * 3
-            replays.append(partial(_apply_hedgehog, hedgehog, terrain, track))
+            replays.append(partial(_apply_hedgehog, hedgehog, terrain, track,
+                                  mower=bundle.trajectory if interactive else None))
+        elif actor["kind"] == "toy":
+            replays.append(_moving_truck(bpy, terrain, track))
         elif actor["kind"] == "ball":
             replays.append(_rolling_ball(bpy, terrain, track, actor["radius_m"]).apply)
     return HeroLife(tuple(replays))

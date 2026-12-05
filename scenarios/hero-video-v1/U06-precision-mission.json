@@ -1,0 +1,511 @@
+{
+  "version": 2,
+  "id": "U06-precision-mission",
+  "seed": 20261202,
+  "mode": "causal-current-truth",
+  "units": {
+    "length": "m",
+    "time": "s",
+    "angle": "rad"
+  },
+  "frame": "right-handed-z-up",
+  "robot": {
+    "length_m": 0.5,
+    "width_m": 0.42,
+    "track_m": 0.32,
+    "blade_radius_m": 0.14,
+    "max_speed_mps": 0.3,
+    "max_accel_mps2": 0.35,
+    "max_omega_radps": 0.8,
+    "max_alpha_radps2": 1.2
+  },
+  "regions": [
+    {
+      "id": "enclosed-lawn",
+      "kind": "grass",
+      "polygon_xy_m": [
+        [
+          -2.9,
+          -1.3
+        ],
+        [
+          1.85,
+          -1.3
+        ],
+        [
+          2.55,
+          -0.95
+        ],
+        [
+          2.95,
+          -0.28
+        ],
+        [
+          2.95,
+          0.7
+        ],
+        [
+          2.15,
+          1.35
+        ],
+        [
+          -2.4,
+          1.35
+        ],
+        [
+          -2.9,
+          0.75
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-drive",
+      "kind": "drivable",
+      "polygon_xy_m": [
+        [
+          -2.9,
+          -1.3
+        ],
+        [
+          1.85,
+          -1.3
+        ],
+        [
+          2.55,
+          -0.95
+        ],
+        [
+          2.95,
+          -0.28
+        ],
+        [
+          2.95,
+          0.7
+        ],
+        [
+          2.15,
+          1.35
+        ],
+        [
+          -2.4,
+          1.35
+        ],
+        [
+          -2.9,
+          0.75
+        ],
+        [
+          -2.9,
+          -0.35
+        ],
+        [
+          -3.94,
+          -0.35
+        ],
+        [
+          -3.94,
+          -1.22
+        ],
+        [
+          -2.9,
+          -1.22
+        ]
+      ]
+    },
+    {
+      "id": "enclosed-target",
+      "kind": "target",
+      "polygon_xy_m": [
+        [
+          -2.9,
+          -1.3
+        ],
+        [
+          1.85,
+          -1.3
+        ],
+        [
+          2.55,
+          -0.95
+        ],
+        [
+          2.95,
+          -0.28
+        ],
+        [
+          2.95,
+          0.7
+        ],
+        [
+          2.15,
+          1.35
+        ],
+        [
+          -2.4,
+          1.35
+        ],
+        [
+          -2.9,
+          0.75
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-01",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -2.9,
+          -1.3
+        ],
+        [
+          -3.94,
+          -2.34
+        ],
+        [
+          2.095510697,
+          -2.34
+        ],
+        [
+          1.85,
+          -1.3
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-02",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          1.85,
+          -1.3
+        ],
+        [
+          2.095510697,
+          -2.34
+        ],
+        [
+          3.287087501,
+          -1.744211598
+        ],
+        [
+          2.55,
+          -0.95
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-03",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          2.55,
+          -0.95
+        ],
+        [
+          3.287087501,
+          -1.744211598
+        ],
+        [
+          3.99,
+          -0.566833162
+        ],
+        [
+          2.95,
+          -0.28
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-04",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          2.95,
+          -0.28
+        ],
+        [
+          3.99,
+          -0.566833162
+        ],
+        [
+          3.99,
+          1.195009328
+        ],
+        [
+          2.95,
+          0.7
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-05",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          2.95,
+          0.7
+        ],
+        [
+          3.99,
+          1.195009328
+        ],
+        [
+          2.51924225,
+          2.39
+        ],
+        [
+          2.15,
+          1.35
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-06",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          2.15,
+          1.35
+        ],
+        [
+          2.51924225,
+          2.39
+        ],
+        [
+          -2.887109944,
+          2.39
+        ],
+        [
+          -2.4,
+          1.35
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-07",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -2.4,
+          1.35
+        ],
+        [
+          -2.887109944,
+          2.39
+        ],
+        [
+          -3.94,
+          1.126531933
+        ],
+        [
+          -2.9,
+          0.75
+        ]
+      ]
+    },
+    {
+      "id": "angled-paving-08",
+      "kind": "paving",
+      "polygon_xy_m": [
+        [
+          -2.9,
+          0.75
+        ],
+        [
+          -3.94,
+          1.126531933
+        ],
+        [
+          -3.94,
+          -2.34
+        ],
+        [
+          -2.9,
+          -1.3
+        ]
+      ]
+    },
+    {
+      "id": "brick-raised-planter-island",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          -0.98,
+          -0.1
+        ],
+        [
+          -0.58,
+          -0.1
+        ],
+        [
+          -0.58,
+          0.16
+        ],
+        [
+          -0.98,
+          0.16
+        ]
+      ]
+    },
+    {
+      "id": "u04-dock-back",
+      "kind": "solid",
+      "polygon_xy_m": [
+        [
+          -3.89,
+          -1.02
+        ],
+        [
+          -3.81,
+          -1.02
+        ],
+        [
+          -3.81,
+          -0.54
+        ],
+        [
+          -3.89,
+          -0.54
+        ]
+      ]
+    }
+  ],
+  "transform": [
+    0,
+    0,
+    0
+  ],
+  "initial_pose": [
+    -3.52,
+    -0.78,
+    3.141592653589793
+  ],
+  "observation": "current_truth_geometry",
+  "task": "perception-product",
+  "camera_forward_m": 0.18,
+  "constraints": {
+    "clearance_m": 0.035,
+    "animal_keepout_m": 0.55,
+    "clear_confirm_s": 1.25,
+    "rotor_stop_fraction": 0.001,
+    "rotor_stop_hold_s": 0.25
+  },
+  "termination": {
+    "max_sim_time_s": 610
+  },
+  "expected": {
+    "min_coverage": 0.8,
+    "outcome": "COMPLETED"
+  },
+  "actors": [
+    {
+      "id": "dog",
+      "kind": "dog",
+      "radius_m": 0.46,
+      "initial_xy_m": [
+        -0.02,
+        -2.4
+      ]
+    },
+    {
+      "id": "hedgehog",
+      "kind": "hedgehog",
+      "radius_m": 0.16,
+      "initial_xy_m": [
+        0.12,
+        -2.5
+      ]
+    },
+    {
+      "id": "toy-truck",
+      "kind": "toy",
+      "radius_m": 0.167,
+      "initial_xy_m": [
+        1.5299999999999998,
+        -0.38
+      ]
+    }
+  ],
+  "events": [
+    {
+      "id": "dog-crosses-free-yard-corridor",
+      "actor_id": "dog",
+      "repeat": false,
+      "waypoints": [
+        {
+          "xy_m": [
+            -0.02,
+            2.22
+          ],
+          "travel_s": 8.4
+        },
+        {
+          "xy_m": [
+            0.7,
+            3.0
+          ],
+          "travel_s": 2.2
+        }
+      ],
+      "start_s": 17.2
+    },
+    {
+      "id": "hedgehog-crosses-from-south",
+      "actor_id": "hedgehog",
+      "repeat": false,
+      "waypoints": [
+        {
+          "xy_m": [
+            0.12,
+            -0.77
+          ],
+          "travel_s": 3.5
+        },
+        {
+          "xy_m": [
+            0.12,
+            -0.77
+          ],
+          "travel_s": 9.0
+        },
+        {
+          "xy_m": [
+            0.22999999999999998,
+            -2.5
+          ],
+          "travel_s": 4.9
+        }
+      ],
+      "start_s": 26.3
+    },
+    {
+      "id": "truck-rolls-along-south-row",
+      "actor_id": "toy-truck",
+      "start_s": 15.1,
+      "waypoints": [
+        {
+          "xy_m": [
+            1.18,
+            -0.38
+          ],
+          "travel_s": 2.0
+        }
+      ]
+    },
+    {
+      "id": "truck-rolls-off-lawn-to-paving",
+      "actor_id": "toy-truck",
+      "start_s": 132.5,
+      "waypoints": [
+        {
+          "xy_m": [
+            1.48,
+            -1.75
+          ],
+          "travel_s": 7.5
+        }
+      ]
+    }
+  ]
+}

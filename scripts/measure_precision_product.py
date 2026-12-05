@@ -1,0 +1,165 @@
+"""Measure the U05 and U06 trajectories against the same persistent turf cells."""
+
+import argparse
+from base64 import b64decode
+from hashlib import sha256
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from PIL import Image
+
+from mower_pov.cases.coverage_v2 import _sweep, build_target_grid
+from mower_pov.cases.enclosed_course import boundary_distances
+from mower_pov.cases.evidence import load_episode, write_json
+from mower_pov.cases.product_routes import lawn_spec
+from mower_pov.cases.regions import resolve_regions
+from mower_pov.cases.schema import read_json
+
+
+BASE_CASE = "U05-efficient-mission"
+CASE = "U06-precision-mission"
+
+
+def _measure(spec, trace, grid, edges):
+    tr = trace.trajectory
+    cut, repeat = _sweep(tr, grid, spec.robot.blade_radius_m, measure_repeat=True)
+    step = np.linalg.norm(np.diff(tr.position_m[:, :2], axis=0), axis=1)
+    travel = float(step.sum())
+    area = grid.resolution_m**2
+    work = int(cut.sum()) * area
+    band = grid.target_mask & (edges.min(axis=0) < .25)
+    return {
+        "state_id": trace.state_id,
+        "travel_m": travel,
+        "blade_off_travel_m": float(step[~tr.blade_enabled[:-1]].sum()),
+        "first_cut_m2": work, "repeat_cut_m2": int(repeat.sum())*area,
+        "first_cut_m2_per_travel_m": work/travel,
+        "coverage": int(cut.sum())/int(grid.target_mask.sum()),
+        "edge_band_first_cut_m2": int((band & cut).sum())*area,
+        "edge_band_target_m2": int(band.sum())*area,
+    }, cut, repeat
+
+
+def _blade_distance(trace, start, stop):
+    tr = trace.trajectory
+    time = tr.time_s[:-1]
+    interval = (time >= start) & (time < stop) & tr.blade_enabled[:-1]
+    return float(np.linalg.norm(np.diff(tr.position_m[:, :2], axis=0)[interval], axis=1).sum())
+
+
+def _picture(output, grid, records):
+    fig, axes = plt.subplots(2, 2, figsize=(10, 6.7), layout="constrained",
+                            gridspec_kw={"height_ratios": [1.05, .95]})
+    extent = [grid.x_m[0]-.005, grid.x_m[-1]+.005, grid.y_m[0]-.005, grid.y_m[-1]+.005]
+    palette = np.array([[.95, .95, .92], [.93, .71, .34], [.33, .67, .41], [.18, .39, .32]])
+    for i, (label, trace, stats, cut, repeat, phases) in enumerate(records):
+        ax = axes[0, i]
+        stage = grid.target_mask.astype(int)
+        stage[cut] = 2
+        stage[repeat] = 3
+        ax.imshow(palette[stage], origin="lower", extent=extent)
+        ax.set_title(f"{label}   {stats['coverage']:.2%}   |   {stats['travel_m']:.1f} m")
+        ax.set_ylabel("Y (m)")
+        ax.set_xlabel("X (m)")
+        ax = axes[1, i]
+        tr = trace.trajectory
+        for key, start, stop, color in phases:
+            interval = (tr.time_s >= start) & (tr.time_s < stop)
+            coordinates = tr.position_m[interval, :2]
+            if len(coordinates):
+                ax.plot(*coordinates.T, color=color, lw=1.15, label=key)
+        ax.set_aspect("equal")
+        ax.set(xlim=(extent[0]-.95, extent[1]+.1), ylim=extent[2:])
+        ax.set_xlabel("X (m)")
+        ax.set_ylabel("Y (m)")
+        ax.legend(fontsize=7, frameon=False, loc="upper left")
+    fig.suptitle("Coverage and route on the same 1 cm target", fontweight="bold")
+    fig.savefig(output, dpi=160)
+    plt.close(fig)
+
+
+def _save_sensor_examples(examples, folder):
+    for index, row in enumerate(examples, 1):
+        rgb = b64decode(row["rgb8_base64"])
+        depth = b64decode(row["depth_f32le_base64"])
+        if sha256(rgb+depth).hexdigest() != row["pixels_sha256"]:
+            raise ValueError("sensor capture integrity check failed")
+        size = row["width"], row["height"]
+        image = Image.frombytes("RGB", size, rgb)
+        image.resize((size[0]*4, size[1]*4), Image.Resampling.NEAREST).save(folder/f"toy-rgb-{index}.png")
+        z = np.frombuffer(depth, dtype="<f4").reshape(size[::-1])
+        distance = np.where(np.isfinite(z), z, 4.)
+        visual = (np.clip(distance/4., 0., 1.)*255).astype(np.uint8)
+        Image.fromarray(visual).resize((size[0]*4, size[1]*4), Image.Resampling.NEAREST).save(
+            folder/f"toy-depth-{index}.png")
+
+
+def compare(baseline, numeric, output):
+    old_spec, old, old_verdict = load_episode(baseline, BASE_CASE)
+    spec, new, verdict = load_episode(numeric, CASE)
+    if not all(row["passed"] for row in (old_verdict, verdict)) or old_spec.robot != spec.robot:
+        raise ValueError("comparison needs passing runs with identical chassis and cutter")
+    old_regions = resolve_regions(old_spec)
+    grid = build_target_grid(old_regions, .01)
+    new_grid = build_target_grid(resolve_regions(spec), .01)
+    if (not np.array_equal(grid.x_m, new_grid.x_m) or not np.array_equal(grid.y_m, new_grid.y_m)
+            or np.any(grid.target_mask & ~new_grid.target_mask)):
+        raise ValueError("comparison target is not a subset of the new task")
+    edges = boundary_distances(grid, resolve_regions(lawn_spec(old_spec)))
+    old_stats, old_cut, old_repeat = _measure(old_spec, old, grid, edges)
+    new_stats, new_cut, new_repeat = _measure(spec, new, grid, edges)
+    prior = read_json(baseline/"episodes"/BASE_CASE/"continuous-course.json")
+    course = read_json(numeric/"episodes"/CASE/"continuous-course.json")
+    perimeters = {}
+    for label, trace, stage in (("U05", old, prior), ("U06", new, course)):
+        perimeters[label] = {}
+        for key, start, stop, area in (
+            ("planter", "obstacle_trim_start_s", "obstacle_trim_done_s", "planter_trim_added_m2"),
+            ("inner", "inner_start_s", "inner_done_s", "inner_added_m2"),
+            ("outer", "trim_start_s", "trim_done_s", "outer_added_m2"),
+        ):
+            perimeters[label][key] = {"new_cut_m2": stage.get(area),
+                                     "cutter_active_travel_m": _blade_distance(trace, stage[start], stage[stop])}
+    output.mkdir(parents=True, exist_ok=True)
+    report = {
+        "common_target_id": grid.target_id,
+        "common_target_m2": int(grid.target_mask.sum())*.0001,
+        "new_mission_target_m2": int(new_grid.target_mask.sum())*.0001,
+        "new_mission_native_metrics": verdict["metrics"],
+        "baseline": old_stats,
+        "candidate": new_stats,
+        "delta": {k: new_stats[k]-old_stats[k] for k in new_stats if k != "state_id"},
+        "phases": perimeters,
+    }
+    write_json(output/"u06-comparison.json", report)
+    perception = course["perception"]
+    _save_sensor_examples([*perception["sensor_examples"], *perception["later_sensor_examples"]], output)
+    colors = ("#3b629b", "#9f5e33", "#ab8d32", "#08775d", "#717072")
+    records = []
+    for label, trace, stats, cut, repeat, phase in (
+        ("U05", old, old_stats, old_cut, old_repeat, prior),
+        ("U06", new, new_stats, new_cut, new_repeat, course),
+    ):
+        times = [0., phase["obstacle_trim_start_s"], phase["inner_start_s"], phase["trim_start_s"],
+                 phase["return_start_s"], trace.trajectory.time_s[-1]+1.]
+        phases = list(zip(("Primary", "Obstacle trim", "Inner repair", "Outer lap", "Dock"),
+                          times[:-1], times[1:], colors, strict=True))
+        records.append((label, trace, stats, cut, repeat, phases))
+    _picture(output/"u06-coverage-route.png", grid, records)
+    print(output/"u06-comparison.json")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", type=Path, required=True)
+    parser.add_argument("--numeric", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    compare(args.baseline, args.numeric, args.output)
+
+
+if __name__ == "__main__":
+    main()

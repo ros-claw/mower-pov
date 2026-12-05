@@ -64,6 +64,20 @@ def _previews(stage, frame_count, brakes=None):
         encounters = tuple((actor+"-yield", time+.9) for actor,time in (brakes or {}).items()
                            if actor in {"dog", "hedgehog"})
         windows = (("first-cut", stage["work_start_s"]+.8), *encounters, *windows)
+    elif stage.get("strategy") == "vision-mapped-precision":
+        encounters = tuple((actor+"-yield", time+2) for actor,time in (brakes or {}).items()
+                           if actor in {"dog", "hedgehog"})
+        if stage["inner_done_s"] <= stage["inner_start_s"]:
+            windows = windows[1:]
+        windows = (("first-cut", stage["work_start_s"]+.8),
+                   ("toy-detected", stage["perception"]["first_seen_s"]+.8),
+                   ("toy-relocated", stage["perception"]["sensor_examples"][-1]["time_s"]),
+                   *encounters, ("known-planter-trim", stage["obstacle_trim_start_s"]+3), *windows)
+        if stage["perception"]["later_sensor_examples"]:
+            seen = stage["perception"]["later_sensor_examples"][-1]["time_s"]
+            windows = (*windows, ("toy-reacquired", seen))
+        if stage["recovery_start_s"] is not None:
+            windows = (*windows, ("recovered-swath", stage["recovery_start_s"]+4))
     return tuple(Preview(tag, max(0, round((second - 1.5) * FPS)),
                          min(frame_count, round((second + 1.5) * FPS)))
                  for tag, second in windows)
@@ -98,7 +112,7 @@ def _render_shards(bundle, scratch, blender, shards):
                                              device="OPTIX", gpu_index=shard.device,
                                              deep_focus=True, png_only=True))
         if result.failed_frames or result.produced_frames != shard.frames:
-            raise RuntimeError(f"incomplete U04 render in {folder}. See {result.worker_log}")
+            raise RuntimeError(f"incomplete product render in {folder}. See {result.worker_log}")
         print(f"{shard.name}: verified {len(shard.frames)} frames", flush=True)
 
     with ThreadPoolExecutor(max_workers=len(shards)) as pool:
@@ -122,7 +136,7 @@ def _prepare(args):
 def _render_stage(args, trace, stage, bundle):
     frame_count = trace.config.frame_count
     brakes = (_actor_brakes(args.run/"episodes"/args.case_id)
-              if stage.get("strategy") == "coverage-first-parallel" else None)
+              if stage.get("strategy") in {"coverage-first-parallel", "vision-mapped-precision"} else None)
     previews = _previews(stage, frame_count, brakes)
     devices = tuple(map(int, args.gpus.split(",")))
     shards = _shards(frame_count, devices, [(row.first, row.stop) for row in previews])
@@ -358,17 +372,22 @@ def _actor_brakes(episode):
 def _chapter_cues(episode, stage, frame_count):
     brake = _actor_brakes(episode)
     docking = stage["docking"]
+    precision = stage.get("strategy") == "vision-mapped-precision"
+    perception = stage.get("perception", {})
     times = (
         (0, "待命"),
         (stage["undock_s"], "驶离充电桩"),
         (stage["work_start_s"], "开始平行弓字割草"),
+        (perception.get("first_seen_s"), "机载视觉发现未标注玩具车"),
+        (perception.get("handoff_s"), "更新玩具车估计位置并规划避让"),
         (brake.get("dog"), "小狗横穿，停车等待"),
         (brake.get("hedgehog"), "检测到刺猬，停车等待"),
         (stage.get("deferral", {}).get("time_s"), "撤离并暂缓受阻区域"),
         (stage.get("recovery_start_s"), "回访并补割"),
-        (stage.get("obstacle_trim_start_s"), "修整障碍物周边"),
-        (stage["inner_start_s"], "第一圈修边"),
-        (stage["trim_start_s"], "第二圈修边"),
+        (stage.get("obstacle_trim_start_s"), "标注花坛修边" if precision else "修整障碍物周边"),
+        (stage["inner_start_s"] if stage["inner_done_s"] > stage["inner_start_s"] else None,
+         "内缘择段补割" if precision else "第一圈修边"),
+        (stage["trim_start_s"], "全程贴外缘收边" if precision else "第二圈修边"),
         (stage["return_start_s"], "停刀返航"),
         (docking["corridor_start_s"], "低速对接"),
         (docking["charging_start_s"], "接通充电"),
@@ -417,7 +436,7 @@ def _encode_stage(args, episode, trace, stage, bundle):
     expected = {"state_id": trace.state_id, "bundle_id": bundle.name, "frame_count": count,
                 "fps": FPS, "preset": PRESET}
     if any(plan.get(key) != value for key, value in expected.items()):
-        raise ValueError("render plan differs from the sealed U04 mission")
+        raise ValueError("render plan differs from the sealed product mission")
     hud = _hud_artifact(args.hud, trace.state_id, count) if args.hud is not None else None
     if args.stage == "preview":
         windows = [Preview(**row) for row in plan["previews"]]
@@ -438,7 +457,10 @@ def _encode_stage(args, episode, trace, stage, bundle):
     sources = _source_frames(args.scratch, plan, 0, count)
     ledgers = _copy_ledgers(args.output, args.scratch, plan, sources)
     wav, timeline = _timeline(args.output, bundle)
-    product_name = "U05-弓字高效割草-原速.mp4" if args.case_id == "U05-efficient-mission" else FILM_NAME
+    product_name = {
+        "U05-efficient-mission": "U05-弓字高效割草-原速.mp4",
+        "U06-precision-mission": "U06-视觉避障精修-原速.mp4",
+    }.get(args.case_id, FILM_NAME)
     destination = args.output / "film" / product_name
     cues = _chapter_cues(episode, stage, count)
     print(f"Encoding and checking {destination}", flush=True)

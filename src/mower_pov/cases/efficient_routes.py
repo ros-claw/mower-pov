@@ -99,7 +99,10 @@ def _sweep_order(course, spans, grid):
             continue
         for j, following in enumerate(passes[2:], start=2):
             if i // 2 != j // 2:
-                links[i, j] = _link(course, previous, following, grid, covered)
+                try:
+                    links[i, j] = _link(course, previous, following, grid, covered)
+                except ValueError:
+                    continue
 
     # Keep the least-cost paths across distinct remaining sets and headings.
     # Sweep times themselves are fixed because each feasible span is visited.
@@ -110,7 +113,7 @@ def _sweep_order(course, spans, grid):
         for cost, pending, order in beam:
             for following in range(2, len(passes)):
                 bit = 1 << (following // 2)
-                if pending & bit:
+                if pending & bit and (order[-1], following) in links:
                     remaining = pending ^ bit
                     next_cost = cost + links[order[-1], following].cost_s
                     candidate = (next_cost, remaining, (*order, following))
@@ -118,6 +121,8 @@ def _sweep_order(course, spans, grid):
                     if key not in next_paths or candidate < next_paths[key]:
                         next_paths[key] = candidate
         beam = sorted(next_paths.values())[:96]
+        if not beam:
+            raise ValueError("parallel lanes cannot all be connected inside verified free space")
     return tuple(passes[i] for i in beam[0][2]), tuple(
         links[i, j] for i, j in zip(beam[0][2], beam[0][2][1:]))
 

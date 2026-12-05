@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "precision-product-v3",
+  "cases": [
+    {
+      "id": "U06-precision-mission",
+      "path": "../hero-video-v1/U06-precision-mission.json"
+    }
+  ]
+}
