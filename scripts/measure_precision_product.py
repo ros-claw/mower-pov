@@ -8,6 +8,8 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
 import numpy as np
 from PIL import Image
 
@@ -51,10 +53,11 @@ def _blade_distance(trace, start, stop):
 
 
 def _picture(output, grid, records):
-    fig, axes = plt.subplots(2, 2, figsize=(10, 6.7), layout="constrained",
-                            gridspec_kw={"height_ratios": [1.05, .95]})
+    fig, axes = plt.subplots(2, 2, figsize=(10, 7.2))
+    fig.subplots_adjust(left=.07, right=.98, bottom=.14, top=.85, hspace=.47, wspace=.20)
     extent = [grid.x_m[0]-.005, grid.x_m[-1]+.005, grid.y_m[0]-.005, grid.y_m[-1]+.005]
     palette = np.array([[.95, .95, .92], [.93, .71, .34], [.33, .67, .41], [.18, .39, .32]])
+    phase_handles = {}
     for i, (label, trace, stats, cut, repeat, phases) in enumerate(records):
         ax = axes[0, i]
         stage = grid.target_mask.astype(int)
@@ -70,13 +73,19 @@ def _picture(output, grid, records):
             interval = (tr.time_s >= start) & (tr.time_s < stop)
             coordinates = tr.position_m[interval, :2]
             if len(coordinates):
-                ax.plot(*coordinates.T, color=color, lw=1.15, label=key)
+                ax.plot(*coordinates.T, color=color, lw=1.25)
+                phase_handles.setdefault(key, Line2D([0], [0], color=color, label=key))
         ax.set_aspect("equal")
         ax.set(xlim=(extent[0]-.95, extent[1]+.1), ylim=extent[2:])
         ax.set_xlabel("X (m)")
         ax.set_ylabel("Y (m)")
-        ax.legend(fontsize=7, frameon=False, loc="upper left")
-    fig.suptitle("Coverage and route on the same 1 cm target", fontweight="bold")
+    cells = ("Outside shared target", "Uncut", "Cut once", "Revisited with blade on")
+    fig.legend([Patch(facecolor=color) for color in palette], cells, ncol=4,
+               loc="upper center", bbox_to_anchor=(.5, .935), frameon=False, fontsize=9)
+    order = ("Primary", "Infield repair", "Obstacle trim", "Inner repair", "Outer lap", "Dock")
+    fig.legend(handles=[phase_handles[key] for key in order if key in phase_handles], ncol=3,
+               loc="lower center", bbox_to_anchor=(.5, .025), frameon=False, fontsize=9)
+    fig.suptitle("Coverage and route on the same 1 cm target", fontweight="bold", y=.97)
     fig.savefig(output, dpi=160)
     plt.close(fig)
 
@@ -137,16 +146,23 @@ def compare(baseline, numeric, output):
     write_json(output/"u06-comparison.json", report)
     perception = course["perception"]
     _save_sensor_examples([*perception["sensor_examples"], *perception["later_sensor_examples"]], output)
-    colors = ("#3b629b", "#9f5e33", "#ab8d32", "#08775d", "#717072")
     records = []
     for label, trace, stats, cut, repeat, phase in (
         ("U05", old, old_stats, old_cut, old_repeat, prior),
         ("U06", new, new_stats, new_cut, new_repeat, course),
     ):
-        times = [0., phase["obstacle_trim_start_s"], phase["inner_start_s"], phase["trim_start_s"],
-                 phase["return_start_s"], trace.trajectory.time_s[-1]+1.]
-        phases = list(zip(("Primary", "Obstacle trim", "Inner repair", "Outer lap", "Dock"),
-                          times[:-1], times[1:], colors, strict=True))
+        obstacle = phase["obstacle_trim_start_s"]
+        recovery = phase["recovery_start_s"] if label == "U06" else None
+        primary_stop = obstacle if recovery is None else recovery
+        phases = [("Primary", 0., primary_stop, "#3b629b")]
+        if recovery is not None:
+            phases.append(("Infield repair", recovery, obstacle, "#a53161"))
+        phases.extend((
+            ("Obstacle trim", obstacle, phase["inner_start_s"], "#9f5e33"),
+            ("Inner repair", phase["inner_start_s"], phase["trim_start_s"], "#ab8d32"),
+            ("Outer lap", phase["trim_start_s"], phase["return_start_s"], "#08775d"),
+            ("Dock", phase["return_start_s"], trace.trajectory.time_s[-1]+1., "#717072"),
+        ))
         records.append((label, trace, stats, cut, repeat, phases))
     _picture(output/"u06-coverage-route.png", grid, records)
     print(output/"u06-comparison.json")
