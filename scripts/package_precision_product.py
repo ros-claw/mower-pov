@@ -26,6 +26,9 @@ def package(root, baseline):
     if (not verdict["passed"] or audit["candidate"]["state_id"] != trace.state_id
             or audit["baseline"]["state_id"] != old.state_id):
         raise ValueError("the verification files must match the sealed runs")
+    change = audit["delta"]
+    if not (change["first_cut_m2"] > 0 and change["repeat_cut_m2"] < 0 and change["travel_m"] < 0):
+        raise ValueError("the candidate must cut more turf with fewer revisits and less travel on the common target")
     video, media = _verified_media(root, trace)
     snapshot = root/"mower-pov-u06-source.zip"
     subprocess.run(["git", "archive", "--format=zip", "--prefix=mower-pov/", "--output", str(snapshot), commit],

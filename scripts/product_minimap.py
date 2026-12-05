@@ -174,7 +174,11 @@ class ProductMinimap:
         self.phase = _phase_labels(stage, actions, self.frame_times_s)
 
         regions = resolve_regions(spec)
-        footprint = tuple(xy for region in regions.regions if region.kind in ("drivable", "grass")
+        mapped_surfaces = {"drivable", "grass"}
+        if stage.get("perception"):
+            # The observed prop can move from the cutting lawn onto the patio.
+            mapped_surfaces.add("paving")
+        footprint = tuple(xy for region in regions.regions if region.kind in mapped_surfaces
                           for xy in region.polygon_xy_m)
         projection = MapProjection.fit(footprint, MAP_SIZE)
         grid = build_target_grid(regions, .01)
