@@ -8,7 +8,7 @@ from .hero_motion import RouteBuilder, primitive_trace
 from .irregular_routes import _Course
 from .product_deferral import plan_departure
 from .product_routes import lawn_spec
-from .regions import resolve_regions
+from .regions import transform_point, transform_pose, world_to_local_transform
 from .yard_perception import classify_toy_route
 
 
@@ -66,28 +66,39 @@ def _departures(course, pose, destination):
 def observed_departure(mapped_spec, route, index, pose, observation, actor_id, tick, wait_tick):
     """Use the delivered animal estimate and the known map to switch rows."""
     animal = next((row for row in observation.actor_estimates if row.id == actor_id), None)
-    if animal is None:
+    if animal is None or tick / WORLD_HZ - animal.sample_time_s > .15:
         return None
-    if (tick / WORLD_HZ - animal.sample_time_s > .15
-            or max(abs(v) for v in animal.velocity_mps) > .08):
+    inverse = None
+    center, velocity, local_pose = animal.xy_m, animal.velocity_mps, pose
+    if mapped_spec.task == "ordered-yard" and mapped_spec.transform != (0., 0., 0.):
+        inverse = world_to_local_transform(mapped_spec.transform)
+        center = transform_point(center, inverse)
+        velocity = transform_point(velocity, (0., 0., inverse[2]))
+        local_pose = transform_pose(pose, inverse)
+    if max(abs(v) for v in velocity) > .08:
         return None
     fixed = lawn_spec(mapped_spec)
     risk_radius = animal.radius_m + mapped_spec.animal_keepout_m - mapped_spec.clearance_m
-    zone = occupied_disc("observed-hedgehog", animal.xy_m, risk_radius + .017)
+    zone = occupied_disc("observed-hedgehog", center, risk_radius + .017)
     verified = replace(fixed, regions=(*fixed.regions, zone))
-    graph_zone = occupied_disc("observed-hedgehog-route", animal.xy_m, risk_radius + .09)
-    course = _Course(replace(fixed, regions=(*fixed.regions, graph_zone)))
+    graph_zone = occupied_disc("observed-hedgehog-route", center, risk_radius + .09)
+    local = replace(fixed, transform=(0., 0., 0.)) if inverse is not None else fixed
+    course = _Course(replace(local, regions=(*local.regions, graph_zone)))
     targets = [i for i, step in enumerate(route) if i > index and step.kind == "line"
                and step.label.startswith("sweep-row-")][:4]
     candidates = []
     for order, next_row in enumerate(targets):
         destination = route[next_row].origin
-        for pieces in _departures(course, pose, destination):
-            preview = primitive_trace(pose, pieces, fixed.robot)
+        if inverse is not None:
+            destination = transform_pose(destination, inverse)
+        for pieces in _departures(course, local_pose, destination):
+            preview = primitive_trace(local_pose, pieces, fixed.robot)
             # Charge for moving a work row to the deferred queue. A closer
             # productive start can still be preferable to crossing the yard.
             candidates.append((preview.time_s[-1] + 1.6*order, next_row, pieces))
     for _, next_row, pieces in sorted(candidates, key=lambda item: item[0]):
+        # Relative primitives transport rigidly, while certification and the
+        # recorded stop and rejoin poses use the actual world coordinates.
         decision = plan_departure(verified, route, index, pose, lambda *_: pieces,
                                   actor_id, tick, wait_tick, rejoin_index=next_row)
         if decision is not None:

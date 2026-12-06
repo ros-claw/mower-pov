@@ -1,8 +1,9 @@
 """Strict loading for the versioned polygonal scene contract."""
 
+from dataclasses import replace
 from importlib.resources import files
 import json
-from math import ceil
+from math import ceil, isfinite
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
@@ -32,6 +33,11 @@ def parse_hero_spec(data) -> HeroSpec:
     if error:
         name = ".".join(map(str, error.absolute_path)) or "scene"
         raise ValueError(f"{name}: {error.message}")
+    task = data["task"]
+    blade_radius = float(data["robot"].get("blade_radius_m", BASE_ROBOT.blade_radius_m))
+    if not isfinite(blade_radius):
+        raise ValueError("robot.blade_radius_m must be finite")
+    robot = replace(BASE_ROBOT, blade_radius_m=blade_radius)
     regions = tuple(sorted((
         RegionShape(row["id"], row["kind"], tuple(_point(point) for point in row["polygon_xy_m"]))
         for row in data["regions"]
@@ -57,7 +63,7 @@ def parse_hero_spec(data) -> HeroSpec:
            e.trigger_region_id is not None and e.trigger_region_id not in {r.id for r in regions}
            for e in events):
         raise ValueError("event references unknown actor or region")
-    if data["task"] == "yard-product":
+    if task in {"yard-product", "ordered-yard"}:
         toys = {actor.id for actor in actors if actor.kind == "toy"}
         if len(toys) != 1 or any(event.actor_id in toys for event in events):
             raise ValueError("a yard product requires one stationary unmapped toy")
@@ -88,16 +94,16 @@ def parse_hero_spec(data) -> HeroSpec:
     if static and (actors or events or faults or constraints.keys() != {"clearance_m"}):
         raise ValueError("static runs cannot have actors, triggered events, or dynamic settings")
     dynamic_tasks = {"crossing", "hold", "combined", "continuous", "enclosed", "product",
-                     "efficient-product", "perception-product", "yard-product"}
-    if data["task"] in dynamic_tasks and static:
+                     "efficient-product", "perception-product", "yard-product", "ordered-yard"}
+    if task in dynamic_tasks and static:
         raise ValueError("this task requires causal execution")
     if data["observation"] != ("known_static_geometry" if static else "current_truth_geometry"):
         raise ValueError("observation provider differs from the execution mode")
     residual = data["expected"].get("max_residual_m2")
     return HeroSpec(
-        version=2, id=data["id"], seed=int(data["seed"]), mode=data["mode"], robot=BASE_ROBOT,
+        version=2, id=data["id"], seed=int(data["seed"]), mode=data["mode"], robot=robot,
         regions=regions, transform=_point(data["transform"]), initial_pose=_point(data["initial_pose"]),
-        observation=data["observation"], task=data["task"], duration_s=duration,
+        observation=data["observation"], task=task, duration_s=duration,
         min_coverage=float(data["expected"]["min_coverage"]),
         max_residual_m2=float(residual) if residual is not None else None,
         clearance_m=float(constraints["clearance_m"]),

@@ -9,17 +9,17 @@ import numpy as np
 from ..policies.edge_coverage import NoHeroPlan, TaskPlan
 from .continuous_episode import _append_recovery, _park_primary, _prefix_identical
 from .contracts_v2 import WORLD_HZ
-from .coverage_v2 import swept_target_mask
+from .coverage_v2 import build_target_grid, swept_target_mask
 from .dynamic import replay_dynamic
 from .efficient_product import _cut_lawn_clearance, _first_cut, _return_to_dock, actor_static_clearances, static_inputs
 from .enclosed_course import _area, _cut_until, _pose, _stop_time, boundary_distances
-from .hero_motion import primitive_trace
+from .hero_motion import map_motion, primitive_trace
 from .perception_product import MAP_ID, _facts
 from .precision_perimeter import plan_infield_repair
 from .product_course import _perimeter
 from .product_dock import dock_measurement
 from .product_routes import lawn_spec
-from .regions import polygon_mask, resolve_regions
+from .regions import polygon_mask, resolve_regions, transform_point, world_to_local_transform
 from .resolve import canonical_digest
 from .yard_navigation import clear_registered_toy, occupied_disc, observed_departure
 
@@ -78,13 +78,39 @@ def _measure_permanent_toy(spec, regions, sense, track, shape, replay, scan):
     }
 
 
+def _route_intents(segments):
+    reasons = (
+        ("sweep-turn", "行尾调头"),
+        ("sweep-transfer", "连接下一草行"),
+        ("animal-", "避让后换行"),
+        ("precision-recovery-", "回访漏割草带"),
+        ("precision-inner-corner-retreat", "补割后退出"),
+        ("precision-inner-corner-cut", "拐角补割"),
+        ("precision-inner-corner-", "接近漏割拐角"),
+        ("precision-outer-entry", "接外圈修边"),
+    )
+    intents = []
+    for piece in segments:
+        for prefix, label in reasons:
+            if piece.label.startswith(prefix):
+                intents.append({"start_s": piece.start_s, "end_s": piece.end_s, "label": label})
+                break
+    return intents
+
+
 def run_yard_mission(spec, regions, grid):
     from .adaptive_perimeter import plan_adaptive_perimeter, plan_crossyard_repair
     from .structured_sweep import plan_structured_sweep
     from .yard_perception import YardPerception, classify_toy_route
 
+    ordered = spec.task == "ordered-yard"
+    plan_sweep = plan_structured_sweep
+    if ordered:
+        from .ordered_mowing import plan_ordered_mowing
+
+        plan_sweep = plan_ordered_mowing
     known_static = static_inputs(spec)
-    initial, _ = plan_structured_sweep(known_static)
+    initial, _ = plan_sweep(known_static)
     initial_motion = primitive_trace(regions.initial_pose, initial, spec.robot)
     scan = round(_SCAN_UNTIL_S*WORLD_HZ)
     scout = YardPerception(spec, regions)
@@ -94,9 +120,13 @@ def run_yard_mission(spec, regions, grid):
         raise NoHeroPlan("unable to register a stable truck observation during normal entry mowing")
     if scan-track.last_seen_tick > WORLD_HZ:
         raise NoHeroPlan("the truck map must have a recent observed position")
-    shape = occupied_disc(MAP_ID, (track.x,track.y), track.radius+track.uncertainty+_MAP_ALLOWANCE_M)
+    to_local = world_to_local_transform(spec.transform) if ordered and any(spec.transform) else None
+    world_center = (track.x, track.y)
+    local_center = world_center if to_local is None else transform_point(world_center, to_local)
+    map_radius = track.radius + track.uncertainty + _MAP_ALLOWANCE_M
+    shape = occupied_disc(MAP_ID, local_center, map_radius)
     known = replace(known_static, regions=(*known_static.regions, shape))
-    primary_legs, planning = plan_structured_sweep(known)
+    primary_legs, planning = plan_sweep(known)
     if primary_legs == initial:
         raise NoHeroPlan("the observed lawn obstacle did not alter any planned work")
     primary = _park_primary(primitive_trace(regions.initial_pose, primary_legs, spec.robot),
@@ -114,15 +144,29 @@ def run_yard_mission(spec, regions, grid):
     radius = spec.robot.blade_radius_m
     frozen = swept_target_mask(main.motion, grid, radius)
     deferred = swept_target_mask(primary, grid, radius) & ~frozen
-    crossyard = plan_crossyard_repair(known,end,grid,frozen)
-    crossed = primitive_trace(end,crossyard,spec.robot)
-    after_crossing = frozen | swept_target_mask(crossed,grid,radius)
-    repairs = (*crossyard,*plan_infield_repair(known,_pose(crossed),grid,after_crossing))
-    predicted = primitive_trace(end, repairs, spec.robot)
-    projected = frozen | swept_target_mask(predicted, grid, radius)
-    planter, inner, outer = plan_adaptive_perimeter(known, _pose(predicted), grid, projected)
-    finished = primitive_trace(end, (*repairs,*planter,*inner,*outer), spec.robot)
-    docking = _return_to_dock(known, _pose(finished))
+    if ordered:
+        from .ordered_finish import plan_ordered_finish
+
+        finish_spec, finish_pose, finish_grid, finish_cut = known, end, grid, frozen
+        if to_local is not None:
+            local = replace(known_static, transform=(0., 0., 0.))
+            finish_spec = replace(local, regions=(*local.regions, shape))
+            finish_pose = _pose(map_motion(primary, to_local))
+            finish_grid = build_target_grid(resolve_regions(local), grid.resolution_m)
+            finish_cut = swept_target_mask(map_motion(main.motion, to_local), finish_grid, radius)
+        repairs, planter, inner, outer, docking = plan_ordered_finish(
+            finish_spec, finish_pose, finish_grid, finish_cut,
+        )
+    else:
+        crossyard = plan_crossyard_repair(known,end,grid,frozen)
+        crossed = primitive_trace(end,crossyard,spec.robot)
+        after_crossing = frozen | swept_target_mask(crossed,grid,radius)
+        repairs = (*crossyard,*plan_infield_repair(known,_pose(crossed),grid,after_crossing))
+        predicted = primitive_trace(end, repairs, spec.robot)
+        projected = frozen | swept_target_mask(predicted, grid, radius)
+        planter, inner, outer = plan_adaptive_perimeter(known, _pose(predicted), grid, projected)
+        finished = primitive_trace(end, (*repairs,*planter,*inner,*outer), spec.robot)
+        docking = _return_to_dock(known, _pose(finished))
     suffix = (*repairs,*planter,*inner,*outer,*docking)
     nominal = _append_recovery(primary,primitive_trace(end,suffix,spec.robot))
     sense = YardPerception(spec,regions)
@@ -145,7 +189,10 @@ def run_yard_mission(spec, regions, grid):
     bounded = _cut_lawn_clearance(motion,lawn,spec)
     first, distance = _first_cut(motion)
     hedge = asdict(replay.deferrals[0]) if replay.deferrals else None
-    visual = _measure_permanent_toy(spec,regions,sense,track,shape,replay,scan)
+    world_shape = shape
+    if to_local is not None:
+        world_shape = next(region for region in resolve_regions(known).regions if region.id == MAP_ID)
+    visual = _measure_permanent_toy(spec,regions,sense,track,world_shape,replay,scan)
     visual["no_toy_trim"] = not any("toy" in leg.label for leg in (*repairs,*planter,*inner,*outer))
     visited = np.column_stack((motion.xy,motion.yaw))
     route_protection = classify_toy_route(track,visited,spec.robot,spec.clearance_m)
@@ -160,7 +207,8 @@ def run_yard_mission(spec, regions, grid):
                                estimate.xy_m[1]-obs.robot_pose[1]) < 2.]
     visual["animal_map_updates"] = animal_tracks
     stats = {
-        "strategy":"observed-yard-coverage",
+        "strategy":"ordered-yard-coverage" if ordered else "observed-yard-coverage",
+        "blade_radius_m":radius,
         "dock_pose":list(regions.initial_pose),
         "undock_s":next(p.start_s for p in motion.segments if p.label=="undock-reverse"),
         "work_start_s":first,"first_cut_distance_m":distance,"primary_stop_s":first_phase_end,
@@ -181,10 +229,12 @@ def run_yard_mission(spec, regions, grid):
         "final_cut_area_m2":_area(final,grid),
         "dog_interaction":_dog_response(replay,spec),"deferral":hedge,
         "actor_static_clearance_m":actor_static_clearances(spec,regions),
-        "docking":dock_measurement(spec,motion),"perception":visual,
+        "docking":dock_measurement(replace(spec, initial_pose=regions.initial_pose),motion),"perception":visual,
         "prefix_identical":_prefix_identical(discovery,replay,scan/WORLD_HZ)
                            and _prefix_identical(main,replay,first_phase_end),
     }
+    if ordered:
+        stats["route_intents"] = _route_intents(motion.segments)
     legs = (*primary_legs,*suffix)
     identity = canonical_digest({"task":spec.task,"map":asdict(shape),"route":[asdict(leg) for leg in legs]})
     return TaskPlan(legs,identity,1,1,nominal), replay, stats

@@ -445,13 +445,14 @@ def make_product_body(bpy, scene, mower):
 
     bx, by = mower.blade_xy_m
     deck_radius = mower.blade_radius_m
+    shroud_radius = min(deck_radius + .012, mower.width_m / 2 - .001)
     tube(
         bpy,
         "Recessed protective cutting shroud",
         (bx, by, 0.038),
         (bx, by, 0.047),
-        deck_radius + 0.011,
-        deck_radius + 0.012,
+        shroud_radius - .001,
+        shroud_radius,
         soft,
         72,
         chassis,

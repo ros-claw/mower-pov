@@ -59,7 +59,11 @@
           "const": 0.32
         },
         "blade_radius_m": {
-          "const": 0.14
+          "type": "number",
+          "minimum": 0.14,
+          "maximum": 0.204,
+          "default": 0.14,
+          "description": "Centered cutter radius. Ordered-yard cases can specify a larger cutter."
         },
         "max_speed_mps": {
           "const": 0.3
@@ -78,7 +82,6 @@
         "length_m",
         "width_m",
         "track_m",
-        "blade_radius_m",
         "max_speed_mps",
         "max_accel_mps2",
         "max_omega_radps",
@@ -172,7 +175,8 @@
         "product",
         "efficient-product",
         "perception-product",
-        "yard-product"
+        "yard-product",
+        "ordered-yard"
       ]
     },
     "constraints": {
@@ -412,7 +416,18 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "task": { "enum": ["enclosed", "product", "efficient-product", "perception-product", "yard-product"] } } },
+      "if": { "properties": { "task": { "const": "ordered-yard" } } },
+      "else": {
+        "properties": {
+          "robot": {
+            "required": ["blade_radius_m"],
+            "properties": { "blade_radius_m": { "const": 0.14 } }
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "task": { "enum": ["enclosed", "product", "efficient-product", "perception-product", "yard-product", "ordered-yard"] } } },
       "then": {
         "if": { "properties": { "task": { "const": "enclosed" } } },
         "then": { "properties": { "termination": { "properties": { "max_sim_time_s": { "maximum": 450 } } } } }

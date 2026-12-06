@@ -78,7 +78,7 @@ def _previews(stage, frame_count, brakes=None):
             windows = (*windows, ("toy-reacquired", seen))
         if stage["recovery_start_s"] is not None:
             windows = (*windows, ("recovered-swath", stage["recovery_start_s"]+4))
-    elif stage.get("strategy") == "observed-yard-coverage":
+    elif stage.get("strategy") in {"observed-yard-coverage","ordered-yard-coverage"}:
         perception = stage["perception"]
         if stage["inner_done_s"] <= stage["inner_start_s"]:
             windows = windows[1:]
@@ -89,7 +89,7 @@ def _previews(stage, frame_count, brakes=None):
                    ("toy-detected", perception["first_seen_s"]+2.),
                    ("parked-toy-avoidance", perception["closest_pass_s"]),
                    *encounters,
-                   ("animal-reassign", decision["time_s"]+2.),
+                   *((("animal-reassign", decision["time_s"]+2.),) if decision else ()),
                    ("known-planter-trim", stage["obstacle_trim_start_s"]+4.),
                    ("completed-yard", docking["reveal_end_s"]-1.6), *windows)
         if stage["recovery_start_s"] is not None:
@@ -153,7 +153,7 @@ def _render_stage(args, trace, stage, bundle):
     frame_count = trace.config.frame_count
     brakes = (_actor_brakes(args.run/"episodes"/args.case_id)
               if stage.get("strategy") in {"coverage-first-parallel", "vision-mapped-precision",
-                                           "observed-yard-coverage"} else None)
+                                           "observed-yard-coverage","ordered-yard-coverage"} else None)
     previews = _previews(stage, frame_count, brakes)
     devices = tuple(map(int, args.gpus.split(",")))
     shards = _shards(frame_count, devices, [(row.first, row.stop) for row in previews])
@@ -389,17 +389,22 @@ def _actor_brakes(episode):
 def _chapter_cues(episode, stage, frame_count):
     brake = _actor_brakes(episode)
     docking = stage["docking"]
-    precision = stage.get("strategy") in {"vision-mapped-precision", "observed-yard-coverage"}
+    strategy = stage.get("strategy")
+    precision = strategy in {"vision-mapped-precision", "observed-yard-coverage", "ordered-yard-coverage"}
     perception = stage.get("perception", {})
+    opening = "待命"
+    if strategy == "ordered-yard-coverage":
+        diameter_cm = 200 * stage["blade_radius_m"]
+        opening = f"待命 · {diameter_cm:g} cm 仿真刀盘"
     times = (
-        (0, "待命"),
+        (0, opening),
         (stage["undock_s"], "驶离充电桩"),
         (stage["work_start_s"], "开始平行弓字割草"),
         (perception.get("first_seen_s"), "机载视觉发现未标注玩具车"),
         (perception.get("handoff_s"), "更新玩具车估计位置并规划避让"),
         (brake.get("dog"), "小狗横穿，停车等待"),
         (brake.get("hedgehog"), "检测到刺猬，停车等待"),
-        (stage.get("deferral", {}).get("time_s"), "撤离并暂缓受阻区域"),
+        ((stage.get("deferral") or {}).get("time_s"), "撤离并暂缓受阻区域"),
         (stage.get("recovery_start_s"), "回访并补割"),
         (stage.get("obstacle_trim_start_s"), "标注花坛修边" if precision else "修整障碍物周边"),
         (stage["inner_start_s"] if stage["inner_done_s"] > stage["inner_start_s"] else None,
@@ -478,6 +483,7 @@ def _encode_stage(args, episode, trace, stage, bundle):
         "U05-efficient-mission": "U05-弓字高效割草-原速.mp4",
         "U06-precision-mission": "U06-视觉避障精修-原速.mp4",
         "U07-yard-autonomy": "U07-后院自主割草-原速.mp4",
+        "U08-ordered-mowing": "U08-有序覆盖割草-原速.mp4",
     }.get(args.case_id, FILM_NAME)
     destination = args.output / "film" / product_name
     cues = _chapter_cues(episode, stage, count)

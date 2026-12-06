@@ -300,7 +300,8 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
     """
     if observer is not None and checkpoint is not None:
         raise ValueError("visual observers replay from tick zero to rebuild their map history")
-    if hedgehog_dispatch is not None and (spec.task != "yard-product" or hedgehog_detour is not None):
+    if hedgehog_dispatch is not None and (spec.task not in {"yard-product","ordered-yard"}
+                                           or hedgehog_detour is not None):
         raise ValueError("observed dispatch requires a yard product and one detour provider")
     route = prepare_route(nominal, spec.robot)
     programs, actors, gates = prepare_actor_events(spec)

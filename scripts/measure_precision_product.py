@@ -1,7 +1,8 @@
-"""Measure the U05 and U06 trajectories against the same persistent turf cells."""
+"""Measure two precision missions against the same persistent turf cells."""
 
 import argparse
 from base64 import b64decode
+from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 
@@ -106,14 +107,19 @@ def _save_sensor_examples(examples, folder):
             folder/f"toy-depth-{index}.png")
 
 
-def compare(baseline, numeric, output, *, baseline_case=BASE_CASE, case_id=CASE):
+def compare(baseline, numeric, output, *, baseline_case=BASE_CASE, case_id=CASE, allow_cutter_change=False):
     old_spec, old, old_verdict = load_episode(baseline, baseline_case)
     spec, new, verdict = load_episode(numeric, case_id)
-    if not all(row["passed"] for row in (old_verdict, verdict)) or old_spec.robot != spec.robot:
-        raise ValueError("comparison needs passing runs with identical chassis and cutter")
+    same_robot = old_spec.robot == spec.robot
+    same_chassis = replace(old_spec.robot, blade_radius_m=spec.robot.blade_radius_m) == spec.robot
+    if (not all(row["passed"] for row in (old_verdict, verdict))
+            or not (same_robot or allow_cutter_change and same_chassis)):
+        raise ValueError("comparison needs passing runs and an identical chassis; cutter changes require opt-in")
     old_regions = resolve_regions(old_spec)
     grid = build_target_grid(old_regions, .01)
     new_grid = build_target_grid(resolve_regions(spec), .01)
+    if spec.task == "ordered-yard" and grid.target_id != new_grid.target_id:
+        raise ValueError("ordered yard comparison requires the original fixed grass target")
     if (not np.array_equal(grid.x_m, new_grid.x_m) or not np.array_equal(grid.y_m, new_grid.y_m)
             or np.any(grid.target_mask & ~new_grid.target_mask)):
         raise ValueError("comparison target is not a subset of the new task")
@@ -138,6 +144,8 @@ def compare(baseline, numeric, output, *, baseline_case=BASE_CASE, case_id=CASE)
         "common_target_id": grid.target_id,
         "common_target_m2": int(grid.target_mask.sum())*.0001,
         "new_mission_target_m2": int(new_grid.target_mask.sum())*.0001,
+        "cutter_diameter_m":{old_label:2*old_spec.robot.blade_radius_m,
+                             new_label:2*spec.robot.blade_radius_m},
         "new_mission_native_metrics": verdict["metrics"],
         "baseline": old_stats,
         "candidate": new_stats,
@@ -177,8 +185,10 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline-case", default=BASE_CASE)
     parser.add_argument("--case-id", default=CASE)
+    parser.add_argument("--allow-cutter-change", action="store_true")
     args = parser.parse_args()
-    compare(args.baseline, args.numeric, args.output, baseline_case=args.baseline_case, case_id=args.case_id)
+    compare(args.baseline, args.numeric, args.output, baseline_case=args.baseline_case, case_id=args.case_id,
+            allow_cutter_change=args.allow_cutter_change)
 
 
 if __name__ == "__main__":

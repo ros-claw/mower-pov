@@ -77,6 +77,26 @@ def validate_polygon(points) -> tuple[Point, ...]:
     return canonical[start:] + canonical[:start]
 
 
+def transform_point(point: Point, transform: Pose) -> Point:
+    """Apply a planar translation and rotation to an XY point."""
+    x, y = point
+    tx, ty, angle = transform
+    c, s = cos(angle), sin(angle)
+    return tx + c * x - s * y, ty + s * x + c * y
+
+
+def transform_pose(pose: Pose, transform: Pose) -> Pose:
+    """Apply a planar transform while preserving the unwrapped heading."""
+    return (*transform_point(pose[:2], transform), pose[2] + transform[2])
+
+
+def world_to_local_transform(transform: Pose) -> Pose:
+    """Invert the local-to-world transform registered on a scene."""
+    x, y, angle = transform
+    c, s = cos(angle), sin(angle)
+    return -c * x - s * y, s * x - c * y, -angle
+
+
 def resolve_regions(spec: HeroSpec) -> RegionSet:
     """Transform and freeze every stage layer together with the initial pose."""
     kinds = tuple(region.kind for region in spec.regions)

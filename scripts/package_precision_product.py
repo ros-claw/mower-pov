@@ -9,6 +9,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from measure_precision_product import BASE_CASE, CASE
 from mower_pov.cases.evidence import hash_file, load_episode, write_json
+from mower_pov.cases.resolve import scenario_digest, source_digest
 from mower_pov.cases.schema import read_json
 from package_efficient_product import _verified_media
 
@@ -16,22 +17,30 @@ from package_efficient_product import _verified_media
 def package(root, baseline, *, baseline_case=BASE_CASE, case_id=CASE):
     root = root.resolve()
     prefix = case_id.split("-",1)[0]
-    bundle_label = {"U06":"视觉避障精修","U07":"后院自主割草"}[prefix]
+    bundle_label = {"U06":"视觉避障精修","U07":"后院自主割草","U08":"有序覆盖割草"}[prefix]
     verification = root/"verification"
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     if ((verification/"regression.commit").read_text().strip() != commit
             or (verification/"regression.exit").read_text().strip() != "0"):
         raise ValueError("the archived source commit must pass the regression suite")
-    _, trace, verdict = load_episode(root/"numeric", case_id)
+    spec, trace, verdict = load_episode(root/"numeric", case_id)
+    if prefix == "U08":
+        if (scenario_digest(spec) != trace.scenario_id
+                or spec.robot.blade_radius_m != trace.config.mower.blade_radius_m):
+            raise ValueError("recorded case and cutter differ from the executed mission")
+        request = read_json(root/"numeric/request.json")["identity"]
+        for key, component in (("kernel", "hero"), ("judge", "judge"), ("runner", "runner")):
+            if request[f"{key}_sha256"] != source_digest(component):
+                raise ValueError(f"sealed numeric {key} fingerprint differs from the packaged source")
     _, old, _ = load_episode(baseline, baseline_case)
     audit = read_json(verification/f"{prefix.lower()}-comparison.json")
     if (not verdict["passed"] or audit["candidate"]["state_id"] != trace.state_id
             or audit["baseline"]["state_id"] != old.state_id):
         raise ValueError("the verification files must match the sealed runs")
     change = audit["delta"]
-    if not (change["repeat_cut_m2"] < 0 and change["travel_m"] < 0
-            and (case_id != CASE or change["first_cut_m2"] > 0)):
-        raise ValueError("the candidate must cut more turf with fewer revisits and less travel on the common target")
+    if (change["travel_m"] >= 0 or (prefix != "U08" and change["repeat_cut_m2"] >= 0)
+            or (prefix != "U07" and change["first_cut_m2"] <= 0)):
+        raise ValueError("the candidate does not improve the registered coverage and travel metrics")
     video, media = _verified_media(root, trace)
     snapshot = root/f"mower-pov-{prefix.lower()}-source.zip"
     subprocess.run(["git", "archive", "--format=zip", "--prefix=mower-pov/", "--output", str(snapshot), commit],

@@ -138,12 +138,13 @@ def _map_base(regions, projection, dock_xy):
 
 def _phase_labels(stage, actions, frame_times_s):
     docking = stage["docking"]
-    parallel = {"coverage-first-parallel", "vision-mapped-precision", "observed-yard-coverage"}
+    parallel = {"coverage-first-parallel", "vision-mapped-precision", "observed-yard-coverage",
+                "ordered-yard-coverage"}
     main = "弓字主扫" if stage.get("strategy") in parallel else "内部主扫"
     stages = [(0., "待命"), (stage["undock_s"], "出桩入场"), (stage["work_start_s"], main)]
     if stage["recovery_start_s"] is not None:
         stages.append((stage["recovery_start_s"], "回访补割"))
-    if stage.get("strategy") == "observed-yard-coverage":
+    if stage.get("strategy") in {"observed-yard-coverage","ordered-yard-coverage"}:
         stages.extend(((stage["perception"]["handoff_s"], "视觉更新作业路线"),
                        (stage["perception"]["handoff_s"]+3., main)))
         stages.sort(key=lambda item:item[0])
@@ -162,6 +163,10 @@ def _phase_labels(stage, actions, frame_times_s):
     action_times = [action["time_s"] for action in actions]
     current = np.searchsorted(action_times, frame_times_s, side="right") - 1
     status = {"BRAKE": "正在刹停", "WAIT": "停车避让", "CLEAR_CONFIRM": "确认通行", "DETOUR": "绕行改道"}
+    if stage.get("strategy") == "ordered-yard-coverage":
+        for row in stage["route_intents"]:
+            interval = (frame_times_s >= row["start_s"]) & (frame_times_s < row["end_s"])
+            phases[interval] = row["label"]
     for i, index in enumerate(current):
         if index >= 0 and (label := status.get(actions[index]["mode"])):
             actor = actions[index]["blocked_by"]

@@ -51,6 +51,7 @@ _HERO_FILES = (
     "cases/perception_product.py", "cases/precision_perimeter.py", "cases/toy_vision.py",
     "cases/yard_mission.py", "cases/yard_navigation.py", "cases/yard_perception.py",
     "cases/structured_sweep.py", "cases/adaptive_perimeter.py",
+    "cases/ordered_mowing.py", "cases/ordered_finish.py", "cases/ordered_corners.py",
 )
 
 
