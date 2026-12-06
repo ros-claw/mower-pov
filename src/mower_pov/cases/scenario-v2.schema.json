@@ -171,7 +171,8 @@
         "enclosed",
         "product",
         "efficient-product",
-        "perception-product"
+        "perception-product",
+        "yard-product"
       ]
     },
     "constraints": {
@@ -411,7 +412,7 @@
   },
   "allOf": [
     {
-      "if": { "properties": { "task": { "enum": ["enclosed", "product", "efficient-product", "perception-product"] } } },
+      "if": { "properties": { "task": { "enum": ["enclosed", "product", "efficient-product", "perception-product", "yard-product"] } } },
       "then": {
         "if": { "properties": { "task": { "const": "enclosed" } } },
         "then": { "properties": { "termination": { "properties": { "max_sim_time_s": { "maximum": 450 } } } } }

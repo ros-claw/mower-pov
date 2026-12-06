@@ -118,7 +118,7 @@ def _reference_motion(spec):
         route.go(east_end, route.y, .25, True, "reference-north-work-lane")
         route.go(east_end, y0 + .48, .16, False, "reference-confined-headland")
         route.go(x0 + .51, y0 + .48, .25, True, "reference-south-work-lane")
-    elif spec.task in {"product", "efficient-product", "perception-product"}:
+    elif spec.task in {"product", "efficient-product", "perception-product", "yard-product"}:
         from .product_dock import WORK_START, departure_legs
 
         route = RouteBuilder(WORK_START)
@@ -448,6 +448,10 @@ def run_hero(spec, combined_policy="joint"):
         from .perception_product import run_perception_product
 
         plan, replay, enclosed = run_perception_product(spec, regions, reference.grid)
+    elif spec.task == "yard-product":
+        from .yard_mission import run_yard_mission
+
+        plan, replay, enclosed = run_yard_mission(spec, regions, reference.grid)
     else:
         try:
             plan = _plan(spec, regions, reference, combined_policy)
@@ -586,6 +590,28 @@ def run_hero(spec, combined_policy="joint"):
               and product["docking"]["blade_fully_stopped_before_dock"])
         product["reachable_coverage_lower_bound"] = (
             metrics.target_cut_area_m2/(metrics.target_area_m2-metrics.proven_unreachable_area_m2))
+    elif enclosed is not None and spec.task == "yard-product":
+        product = enclosed
+        visual = product["perception"]
+        check("normal_entry_and_replanning_have_identical_prefix", product["prefix_identical"]
+              and product["work_start_s"] <= visual["handoff_s"]
+              and product["travelling_footprint_stayed_in_lawn_while_cutting"])
+        check("unmarked_toy_remained_on_the_lawn", visual["initially_unmapped"]
+              and visual["toy_stayed_on_grass"] and visual["toy_truth_travel_m"] == 0.)
+        check("toy_position_maps_from_rgbd_before_route_change", visual["estimated_footprint_contains_toy"]
+              and visual["first_seen_s"] < visual["handoff_s"] and visual["no_toy_trim"]
+              and visual["retained_route_certification"]["status"] == "clear")
+        check("short_dog_crossing_yields_and_resumes", product["dog_interaction"] is not None)
+        check("persistent_hedgehog_reassigns_work_and_recovers_later",
+              product["deferral"] is not None and product["pending_hedgehog_area_m2"] > .035
+              and product["hedgehog_recovered_m2"] >= .75 * product["pending_hedgehog_area_m2"])
+        check("animal_tracks_follow_registered_world_time", _event_ledger_agrees(spec,regions,replay)
+              and all(event.start_s is not None and event.trigger_region_id is None for event in spec.events))
+        check("independent_actor_clearance_from_registered_solids",
+              all(gap >= spec.clearance_m for gap in product["actor_static_clearance_m"].values()))
+        check("productive_trim_and_docking", product["planter_trim_added_m2"] > .015
+              and product["outer_perimeter"]["closed"] and product["outer_added_m2"] > .15
+              and product["docking"]["contact"] and product["docking"]["blade_fully_stopped_before_dock"])
     elif enclosed is not None and spec.task == "perception-product":
         product = enclosed
         perception = product["perception"]

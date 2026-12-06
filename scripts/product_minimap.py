@@ -138,10 +138,15 @@ def _map_base(regions, projection, dock_xy):
 
 def _phase_labels(stage, actions, frame_times_s):
     docking = stage["docking"]
-    main = "弓字主扫" if stage.get("strategy") in {"coverage-first-parallel", "vision-mapped-precision"} else "内部主扫"
+    parallel = {"coverage-first-parallel", "vision-mapped-precision", "observed-yard-coverage"}
+    main = "弓字主扫" if stage.get("strategy") in parallel else "内部主扫"
     stages = [(0., "待命"), (stage["undock_s"], "出桩入场"), (stage["work_start_s"], main)]
     if stage["recovery_start_s"] is not None:
         stages.append((stage["recovery_start_s"], "回访补割"))
+    if stage.get("strategy") == "observed-yard-coverage":
+        stages.extend(((stage["perception"]["handoff_s"], "视觉更新作业路线"),
+                       (stage["perception"]["handoff_s"]+3., main)))
+        stages.sort(key=lambda item:item[0])
     if "obstacle_trim_start_s" in stage:
         label = "花坛修边" if stage.get("perception") else "障碍修边"
         stages.append((stage["obstacle_trim_start_s"], label))
@@ -197,6 +202,13 @@ class ProductMinimap:
         self.toy_px = [projection.project((row["x_m"], row["y_m"])) for row in self.toy_updates]
         self.toy_uncertainty_px = [(row["radius_m"] + row["uncertainty_m"])*projection.pixels_per_m
                                    for row in self.toy_updates]
+        animal_updates = stage.get("perception",{}).get("animal_map_updates",())
+        self.animal_map = []
+        for kind in ("dog","hedgehog"):
+            samples = [row for row in animal_updates if row["kind"]==kind]
+            if samples:
+                self.animal_map.append((np.asarray([row["time_s"] for row in samples]),
+                                        [projection.project((row["x_m"],row["y_m"])) for row in samples]))
 
         self.map_base = np.asarray(_map_base(regions, projection, stage["dock_pose"][:2])).reshape(-1, 3)
         self.map_rgb = self.map_base.copy().reshape(MAP_SIZE[1], MAP_SIZE[0], 3)
@@ -248,6 +260,11 @@ class ProductMinimap:
                 r = max(4.,self.toy_uncertainty_px[seen])
                 draw_map.ellipse((x-r,y-r,x+r,y+r),outline="#86D7F1",width=2)
                 draw_map.rounded_rectangle((x-4,y-3,x+4,y+3),radius=2,fill="#73C9E3",outline="#101A16")
+            for stamps, positions in self.animal_map:
+                last = int(np.searchsorted(stamps,time_s,side="right")-1)
+                if last >= 0 and time_s-stamps[last] <= .30:
+                    x,y = positions[last]
+                    draw_map.polygon(((x,y-5),(x+5,y),(x,y+5),(x-5,y)),fill="#F5C36E",outline="#101A16")
             draw_map.polygon(_points(marker + (0., 1.)), fill="#101A16", width=3, outline="#101A16")
             draw_map.polygon(_points(marker), fill="#F2F7EB", outline="#263A31")
             draw_map.polygon(_points(marker[[0, 1, -1]]), fill="#DDF2D8")

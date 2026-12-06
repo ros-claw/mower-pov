@@ -49,6 +49,8 @@ _HERO_FILES = (
     "cases/product_course.py", "cases/product_routes.py", "cases/product_dock.py", "cases/product_deferral.py",
     "cases/efficient_product.py", "cases/efficient_routes.py", "cases/efficient_edges.py",
     "cases/perception_product.py", "cases/precision_perimeter.py", "cases/toy_vision.py",
+    "cases/yard_mission.py", "cases/yard_navigation.py", "cases/yard_perception.py",
+    "cases/structured_sweep.py", "cases/adaptive_perimeter.py",
 )
 
 

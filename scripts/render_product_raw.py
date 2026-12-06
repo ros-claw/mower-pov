@@ -78,6 +78,22 @@ def _previews(stage, frame_count, brakes=None):
             windows = (*windows, ("toy-reacquired", seen))
         if stage["recovery_start_s"] is not None:
             windows = (*windows, ("recovered-swath", stage["recovery_start_s"]+4))
+    elif stage.get("strategy") == "observed-yard-coverage":
+        perception = stage["perception"]
+        if stage["inner_done_s"] <= stage["inner_start_s"]:
+            windows = windows[1:]
+        encounters = tuple((actor+"-yield", time+2.) for actor,time in (brakes or {}).items()
+                           if actor in {"dog","hedgehog"})
+        decision = stage["deferral"]
+        windows = (("first-cut", stage["work_start_s"]+1.),
+                   ("toy-detected", perception["first_seen_s"]+2.),
+                   ("parked-toy-avoidance", perception["closest_pass_s"]),
+                   *encounters,
+                   ("animal-reassign", decision["time_s"]+2.),
+                   ("known-planter-trim", stage["obstacle_trim_start_s"]+4.),
+                   ("completed-yard", docking["reveal_end_s"]-1.6), *windows)
+        if stage["recovery_start_s"] is not None:
+            windows = (*windows, ("recovered-swath", stage["recovery_start_s"]+7.))
     return tuple(Preview(tag, max(0, round((second - 1.5) * FPS)),
                          min(frame_count, round((second + 1.5) * FPS)))
                  for tag, second in windows)
@@ -136,7 +152,8 @@ def _prepare(args):
 def _render_stage(args, trace, stage, bundle):
     frame_count = trace.config.frame_count
     brakes = (_actor_brakes(args.run/"episodes"/args.case_id)
-              if stage.get("strategy") in {"coverage-first-parallel", "vision-mapped-precision"} else None)
+              if stage.get("strategy") in {"coverage-first-parallel", "vision-mapped-precision",
+                                           "observed-yard-coverage"} else None)
     previews = _previews(stage, frame_count, brakes)
     devices = tuple(map(int, args.gpus.split(",")))
     shards = _shards(frame_count, devices, [(row.first, row.stop) for row in previews])
@@ -372,7 +389,7 @@ def _actor_brakes(episode):
 def _chapter_cues(episode, stage, frame_count):
     brake = _actor_brakes(episode)
     docking = stage["docking"]
-    precision = stage.get("strategy") == "vision-mapped-precision"
+    precision = stage.get("strategy") in {"vision-mapped-precision", "observed-yard-coverage"}
     perception = stage.get("perception", {})
     times = (
         (0, "待命"),
@@ -460,6 +477,7 @@ def _encode_stage(args, episode, trace, stage, bundle):
     product_name = {
         "U05-efficient-mission": "U05-弓字高效割草-原速.mp4",
         "U06-precision-mission": "U06-视觉避障精修-原速.mp4",
+        "U07-yard-autonomy": "U07-后院自主割草-原速.mp4",
     }.get(args.case_id, FILM_NAME)
     destination = args.output / "film" / product_name
     cues = _chapter_cues(episode, stage, count)

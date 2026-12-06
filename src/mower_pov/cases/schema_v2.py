@@ -57,6 +57,10 @@ def parse_hero_spec(data) -> HeroSpec:
            e.trigger_region_id is not None and e.trigger_region_id not in {r.id for r in regions}
            for e in events):
         raise ValueError("event references unknown actor or region")
+    if data["task"] == "yard-product":
+        toys = {actor.id for actor in actors if actor.kind == "toy"}
+        if len(toys) != 1 or any(event.actor_id in toys for event in events):
+            raise ValueError("a yard product requires one stationary unmapped toy")
     static = data["mode"] == "offline_plan_replay"
     constraints = data["constraints"]
     duration = int(data["termination"]["max_sim_time_s"])
@@ -84,7 +88,7 @@ def parse_hero_spec(data) -> HeroSpec:
     if static and (actors or events or faults or constraints.keys() != {"clearance_m"}):
         raise ValueError("static runs cannot have actors, triggered events, or dynamic settings")
     dynamic_tasks = {"crossing", "hold", "combined", "continuous", "enclosed", "product",
-                     "efficient-product", "perception-product"}
+                     "efficient-product", "perception-product", "yard-product"}
     if data["task"] in dynamic_tasks and static:
         raise ValueError("this task requires causal execution")
     if data["observation"] != ("known_static_geometry" if static else "current_truth_geometry"):

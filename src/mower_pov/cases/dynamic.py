@@ -168,6 +168,8 @@ def load_checkpoint(path) -> ReplayCheckpoint:
         departure = HedgehogDeferral(**{**departure,
                                         "stop_pose": tuple(departure["stop_pose"]),
                                         "skipped_end_pose": tuple(departure["skipped_end_pose"]),
+                                        "rejoin_pose": (tuple(departure["rejoin_pose"])
+                                                        if departure.get("rejoin_pose") is not None else None),
                                         "detour": tuple(Segment(**leg) for leg in departure["detour"])})
     return ReplayCheckpoint(
         payload["identity"],
@@ -282,6 +284,8 @@ def _result(records, route, observations, actions, events, checkpoint, outcome):
 def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCheckpoint | None = None,
                    stop_tick: int | None = None, stop_when_complete: bool = False,
                    hedgehog_detour: Callable[[Pose, Pose], Sequence[Segment]] | None = None,
+                   hedgehog_dispatch: Callable | None = None,
+                   route_observation: Callable | None = None,
                    observer: Callable | None = None, wait_for_world: bool = True) -> DynamicReplay:
     """Execute world-space route primitives using sampled observations only.
 
@@ -296,6 +300,8 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
     """
     if observer is not None and checkpoint is not None:
         raise ValueError("visual observers replay from tick zero to rebuild their map history")
+    if hedgehog_dispatch is not None and (spec.task != "yard-product" or hedgehog_detour is not None):
+        raise ValueError("observed dispatch requires a yard product and one detour provider")
     route = prepare_route(nominal, spec.robot)
     programs, actors, gates = prepare_actor_events(spec)
     controller = YieldController(spec.robot, spec.animal_keepout_m, spec.clearance_m,
@@ -307,6 +313,10 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
         if spec.task != "product":
             raise ValueError("a hedgehog detour is only valid for a product task")
         identity = sha256(_json([identity, "hedgehog-detour-v1", HEDGEHOG_WAIT_TICKS])).hexdigest()
+    if hedgehog_dispatch is not None:
+        identity = sha256(_json([identity, "observed-yard-dispatch-v1", HEDGEHOG_WAIT_TICKS])).hexdigest()
+    if route_observation is not None:
+        identity = sha256(_json([identity, "route-observation-v1"])).hexdigest()
     budget = round(spec.duration_s * WORLD_HZ)
     limit = budget if stop_tick is None else stop_tick
     start = checkpoint.tick if checkpoint is not None else 0
@@ -357,10 +367,13 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
                 previous_blocker = safety.blocked_by
                 retreating = (departure is not None
                               and world.progress.segment_index == departure.segment_index + 1)
-                action, safety = controller.step(observation, world.progress, feedback, safety, tick,
+                actionable = (observation if route_observation is None
+                              else route_observation(observation, route, world.progress))
+                action, safety = controller.step(actionable, world.progress, feedback, safety, tick,
                                                  straight_retreat=retreating)
-                if hedgehog_detour is not None and departure is None:
-                    actor = held_hedgehog(route, world.progress, observation, safety, tick)
+                if (hedgehog_detour is not None or hedgehog_dispatch is not None) and departure is None:
+                    actor = held_hedgehog(route, world.progress, observation, safety, tick,
+                                          sweep_rows=hedgehog_dispatch is not None)
                     if not actor or not _settled(spec, world, action):
                         hedgehog_wait_tick, hedgehog_attempted = None, False
                     elif hedgehog_wait_tick is None or actor != previous_blocker:
@@ -370,8 +383,13 @@ def replay_dynamic(spec: HeroSpec, nominal: MotionTrace, *, checkpoint: ReplayCh
                                           blade_command=False)
                         if not controller.retreat_blocker(observation, reverse, tick / WORLD_HZ):
                             hedgehog_attempted = True
-                            departure = plan_departure(spec, route, world.progress.segment_index, world.pose,
-                                                       hedgehog_detour, actor, tick, hedgehog_wait_tick)
+                            index = world.progress.segment_index
+                            if hedgehog_dispatch is None:
+                                departure = plan_departure(spec, route, index, world.pose,
+                                                           hedgehog_detour, actor, tick, hedgehog_wait_tick)
+                            else:
+                                departure = hedgehog_dispatch(spec, route, index, world.pose,
+                                                              observation, actor, tick, hedgehog_wait_tick)
                             if departure is not None:
                                 route = splice_departure(spec, route, departure)
                                 progress = task_progress(route, departure.segment_index + 1)

@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "yard-autonomy-v4",
+  "cases": [
+    {
+      "id": "U07-yard-autonomy",
+      "path": "../hero-video-v1/U07-yard-autonomy.json"
+    }
+  ]
+}

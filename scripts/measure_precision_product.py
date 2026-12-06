@@ -106,9 +106,9 @@ def _save_sensor_examples(examples, folder):
             folder/f"toy-depth-{index}.png")
 
 
-def compare(baseline, numeric, output):
-    old_spec, old, old_verdict = load_episode(baseline, BASE_CASE)
-    spec, new, verdict = load_episode(numeric, CASE)
+def compare(baseline, numeric, output, *, baseline_case=BASE_CASE, case_id=CASE):
+    old_spec, old, old_verdict = load_episode(baseline, baseline_case)
+    spec, new, verdict = load_episode(numeric, case_id)
     if not all(row["passed"] for row in (old_verdict, verdict)) or old_spec.robot != spec.robot:
         raise ValueError("comparison needs passing runs with identical chassis and cutter")
     old_regions = resolve_regions(old_spec)
@@ -120,10 +120,11 @@ def compare(baseline, numeric, output):
     edges = boundary_distances(grid, resolve_regions(lawn_spec(old_spec)))
     old_stats, old_cut, old_repeat = _measure(old_spec, old, grid, edges)
     new_stats, new_cut, new_repeat = _measure(spec, new, grid, edges)
-    prior = read_json(baseline/"episodes"/BASE_CASE/"continuous-course.json")
-    course = read_json(numeric/"episodes"/CASE/"continuous-course.json")
+    prior = read_json(baseline/"episodes"/baseline_case/"continuous-course.json")
+    course = read_json(numeric/"episodes"/case_id/"continuous-course.json")
+    old_label, new_label = baseline_case.split("-",1)[0], case_id.split("-",1)[0]
     perimeters = {}
-    for label, trace, stage in (("U05", old, prior), ("U06", new, course)):
+    for label, trace, stage in ((old_label, old, prior), (new_label, new, course)):
         perimeters[label] = {}
         for key, start, stop, area in (
             ("planter", "obstacle_trim_start_s", "obstacle_trim_done_s", "planter_trim_added_m2"),
@@ -143,16 +144,17 @@ def compare(baseline, numeric, output):
         "delta": {k: new_stats[k]-old_stats[k] for k in new_stats if k != "state_id"},
         "phases": perimeters,
     }
-    write_json(output/"u06-comparison.json", report)
+    prefix = new_label.lower()
+    write_json(output/f"{prefix}-comparison.json", report)
     perception = course["perception"]
-    _save_sensor_examples([*perception["sensor_examples"], *perception["later_sensor_examples"]], output)
+    _save_sensor_examples([*perception["sensor_examples"], *perception.get("later_sensor_examples",())], output)
     records = []
     for label, trace, stats, cut, repeat, phase in (
-        ("U05", old, old_stats, old_cut, old_repeat, prior),
-        ("U06", new, new_stats, new_cut, new_repeat, course),
+        (old_label, old, old_stats, old_cut, old_repeat, prior),
+        (new_label, new, new_stats, new_cut, new_repeat, course),
     ):
         obstacle = phase["obstacle_trim_start_s"]
-        recovery = phase["recovery_start_s"] if label == "U06" else None
+        recovery = phase.get("recovery_start_s") if label != "U05" else None
         primary_stop = obstacle if recovery is None else recovery
         phases = [("Primary", 0., primary_stop, "#3b629b")]
         if recovery is not None:
@@ -164,8 +166,8 @@ def compare(baseline, numeric, output):
             ("Dock", phase["return_start_s"], trace.trajectory.time_s[-1]+1., "#717072"),
         ))
         records.append((label, trace, stats, cut, repeat, phases))
-    _picture(output/"u06-coverage-route.png", grid, records)
-    print(output/"u06-comparison.json")
+    _picture(output/f"{prefix}-coverage-route.png", grid, records)
+    print(output/f"{prefix}-comparison.json")
 
 
 def main():
@@ -173,8 +175,10 @@ def main():
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--numeric", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--baseline-case", default=BASE_CASE)
+    parser.add_argument("--case-id", default=CASE)
     args = parser.parse_args()
-    compare(args.baseline, args.numeric, args.output)
+    compare(args.baseline, args.numeric, args.output, baseline_case=args.baseline_case, case_id=args.case_id)
 
 
 if __name__ == "__main__":
