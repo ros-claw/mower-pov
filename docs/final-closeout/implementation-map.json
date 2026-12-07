@@ -1,0 +1,32 @@
+{
+  "scope": "U09 T00–T04",
+  "frozen_source_commit": "483d5471748cbbf008b394a8dc67b0d24d4d95cd",
+  "entrypoints": {
+    "baseline": "python -m mower_pov.final_closeout.baseline REPO COMMIT DELIVERY OUTPUT",
+    "authorized_numeric_baseline": "python -m mower_pov cases run scenarios/suites/ordered-mowing-v5.json --policy challenge-v2 --out RUN",
+    "full_regression": "python -m pytest -q",
+    "review_prepare": "python scripts/u09_review.py prepare --run RUN --output DELIVERY",
+    "review_render": "blender -b --python-exit-code 1 --python scripts/blender_u09_review.py -- --kind KIND --first FIRST --stop STOP --gpu GPU --output FRAMES",
+    "review_encode": "python scripts/u09_review.py encode KIND --frames FRAMES --output PREVIEWS"
+  },
+  "original_implementation": {
+    "robot_geometry_dock": ["src/mower_pov/rendering/blender_product.py", "src/mower_pov/cases/product_dock.py"],
+    "wheel_track_and_mount": ["src/mower_pov/cases/hero_motion.py", "src/mower_pov/motion.py", "src/mower_pov/camera.py", "src/mower_pov/rendering/blender_camera.py"],
+    "actor_assets_and_replay": ["src/mower_pov/rendering/blender_dog.py", "src/mower_pov/rendering/blender_life.py", "src/mower_pov/rendering/blender_hero_life.py", "src/mower_pov/actors/gait.py", "src/mower_pov/actors/behavior.py"],
+    "sensor_providers": ["src/mower_pov/cases/toy_vision.py", "src/mower_pov/cases/yard_perception.py"],
+    "closed_loop_and_dispatch": ["src/mower_pov/cases/dynamic.py", "src/mower_pov/policies/yield_controller.py", "src/mower_pov/cases/yard_mission.py", "src/mower_pov/cases/yard_navigation.py"],
+    "path_and_finishing": ["src/mower_pov/cases/ordered_mowing.py", "src/mower_pov/cases/ordered_finish.py", "src/mower_pov/cases/ordered_corners.py"],
+    "coverage_and_grass": ["src/mower_pov/cases/coverage_v2.py", "src/mower_pov/cases/reachability.py", "src/mower_pov/cutting.py", "src/mower_pov/rendering/blender_grass.py"],
+    "render_layers": ["src/mower_pov/rendering/blender_scene.py", "src/mower_pov/rendering/blender_worker.py", "src/mower_pov/rendering/blender_product_camera.py"],
+    "map_audio_delivery": ["scripts/product_minimap.py", "src/mower_pov/audio.py", "scripts/render_product_raw.py", "scripts/package_precision_product.py"]
+  },
+  "contract_mapping": {
+    "BaselineSnapshot": "capture_baseline verifies the checkout and source archive, sealed episode, and recomputed metrics.",
+    "EpisodeView": "cases.evidence.load_episode returns the parsed case, verified EpisodeTrace arrays, and verdict. Observation/action logs stay within the verified episode.",
+    "RobotProfile": "The first batch records both the historical 408 mm research geometry and a separately identified 280 mm presentation model.",
+    "AuditResult": "Numerical results and individual check states are stored per artifact. Human review remains a separate gate.",
+    "ObservationPacket": "Existing cases.observation.Observation and the sealed observation-action-log.json are read-only in the first batch.",
+    "DeferredPatch": "The sealed U08 deferral and scheduled-row sweep masks remain the reference for T05–T07.",
+    "PathCandidate": "Existing certified route primitives and sweep replay remain in use. Candidate and dispatch comparisons are subsequent work."
+  }
+}

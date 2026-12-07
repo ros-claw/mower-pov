@@ -1,0 +1,78 @@
+{
+  "aggregate_sensor_input_id": "not present at this version",
+  "checks": {
+    "clean_worktree": "PASS",
+    "exact_commit": "PASS",
+    "recomputed_metrics": "PASS",
+    "source_configuration": "PASS",
+    "verified_episode": "PASS"
+  },
+  "commit": "483d5471748cbbf008b394a8dc67b0d24d4d95cd",
+  "config_sha256": "f62eb92e101754247d3f2fa28d8c31e5efcd39aa4bcddbe1a1d90f2762885bb8",
+  "dirty": false,
+  "evidence_paths": {
+    "packaged_baseline_report": "baseline/u08-baseline.json",
+    "paired_replays": "baseline/presentation-280-baselines.json",
+    "regression": "baseline/regression.log"
+  },
+  "expected_commit": "483d5471748cbbf008b394a8dc67b0d24d4d95cd",
+  "film": {
+    "fps": 30,
+    "frame_count": 11279,
+    "render_bundle_id": "9b8ff60a9f23f0ec0b2583a683ef4f21889350da0965f82bf7a1c8045d727e4f",
+    "sha256": "a26d35d5a5292b3ac059c4f6c2c287652977f8d447a5c67f20264601dfeaf09d"
+  },
+  "metric_definitions": {
+    "blade_off_travel_m": "Executed XY distance on intervals starting with the effective cutting mask off.",
+    "primary_work_time_s": "First effective cut to the measured end of main rows, including real animal responses.",
+    "repeat_area_m2": "Unique target cells with another cutting contact after a break in coverage of that cell.",
+    "target_area_m2": "Original grass target mask at 0.01 m resolution, excluding registered non-target surfaces.",
+    "target_cut_area_m2": "Unique target cell centers touched during effective cutting, integrated over actual motion.",
+    "travel_m": "Length of the complete executed XY center path."
+  },
+  "metrics": {
+    "blade_diameter_m": 0.408,
+    "blade_off_travel_m": 16.65177411062741,
+    "docking_heading_error_deg_full_precision": 2.8066837194139504e-14,
+    "docking_position_error_m_full_precision": 2.770846217324862e-14,
+    "primary_work_time_s": 138.2625,
+    "repeat_area_m2": 4.2591,
+    "target_area_m2": 14.592,
+    "target_cut_area_m2": 13.1479,
+    "target_fraction_cut": 0.9010348135964912,
+    "target_id": "0a28de381a901d1b93ef99756ccf816c8e08a52fcf194c3428fb290da60aaf02",
+    "travel_m": 56.75167793291205
+  },
+  "missing": [],
+  "recorded_rgb_depth_frame_digests": [
+    "6272b53874246bd248f9caa54bc8f0b1d8e9420f1d75f75b37d1031d44cb25f9",
+    "9ddc31048e5ed92bf9dc09cf48c97af22bc0cb63c699776f6441b9889cf9043f",
+    "3cda005cfe1a16e96f2b1e944eecc8897a99ed66d483e9e2376e03f435a6e278",
+    "c9a1ae3dee01ef36b7bd47180dcf67028df99f03f7a614d87a5ee4487150fff3"
+  ],
+  "recorded_sensor_provider": "synthetic-calibrated-rgb-depth plus geometric animal range proxies",
+  "rerun": {
+    "exit_code": 0,
+    "numeric_passed": true,
+    "numeric_request_id": "88fac740141c26c536d119318e76a2a0ca8bdef7e70bea1f5f44a992cde41b78",
+    "numeric_state_identical": true,
+    "regression_command": "python -m pytest -q",
+    "regression_failed": 0,
+    "regression_log_sha256": "959306e860170eb41a449d44d52cd5f78e6900cd6421db1aa911c950cbac9fda",
+    "regression_passed": 414,
+    "regression_skipped": 0,
+    "same_trace_arrays_digest": true
+  },
+  "robot_profile_id": "u08-research-408",
+  "state_id": "87b27e6f0b78b7b888560b9fa6bf5c186eb60299f9cd7d9b1c5ef9bbe4720844",
+  "status": "PASS",
+  "tool_versions": {
+    "blender": "Blender 5.2.4 LTS",
+    "ffmpeg": "ffmpeg version 7.1.1 Copyright (c) 2000-2025 the FFmpeg developers",
+    "numpy": "2.2.6",
+    "observed_gpu": "4 \u00d7 NVIDIA RTX A6000, driver 595.91.07, OptiX",
+    "pytest": "9.0.3",
+    "python": "3.11.15"
+  },
+  "worktree_status": []
+}
