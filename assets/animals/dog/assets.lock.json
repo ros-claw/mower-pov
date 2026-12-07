@@ -1,6 +1,6 @@
 {
   "appearance_reference": "https://www.fci.be/nomenclature/Standards/161g06-en.pdf",
-  "asset_id": "u09-warm-short-haired-family-dog",
+  "asset_id": "u09-warm-short-haired-family-dog-v2",
   "authors": [
     "Mower POV contributors"
   ],
@@ -17,9 +17,11 @@
     "front_right.paw": "front_right.paw",
     "front_right.upper": "front_right.upper",
     "head": "head",
+    "hind_left.hock": "hind_left.hock",
     "hind_left.lower": "hind_left.lower",
     "hind_left.paw": "hind_left.paw",
     "hind_left.upper": "hind_left.upper",
+    "hind_right.hock": "hind_right.hock",
     "hind_right.lower": "hind_right.lower",
     "hind_right.paw": "hind_right.paw",
     "hind_right.upper": "hind_right.upper",
@@ -31,18 +33,18 @@
   },
   "bounds_m": [
     [
-      -0.451252281665802,
-      -0.12999793887138367,
+      -0.44862812757492065,
+      -0.11925328522920609,
       -1.8626450382086546e-09
     ],
     [
       0.44498711824417114,
-      0.1302042156457901,
-      0.5713534355163574
+      0.11914238333702087,
+      0.571453332901001
     ]
   ],
   "collision_proxy_radius_m": 0.46,
-  "groom_binding_sha256": "3eec0562e440487f37d2c8b125cf41d0a8ef8e1aafe2572adadbb0dd2dff3976",
+  "groom_binding_sha256": "08ff1b028d408092d927e16ea9552b02697af3e12c08dba9d798816227cc6463",
   "guide_curves": 356,
   "hair_strands": 56000,
   "license": "GPL-3.0-or-later",
@@ -60,20 +62,20 @@
     "turn_head",
     "resume"
   ],
-  "rest_horizontal_radius_m": 0.4517758786678314,
+  "rest_horizontal_radius_m": 0.4492627680301666,
   "schema": 1,
   "seed": 20261202,
-  "skin_faces": 62228,
-  "skin_vertices": 62230,
-  "source": "Original procedural dog geometry, skinning, facial details, materials and grooming, revised from the project's own U08 dog.",
+  "skin_faces": 56920,
+  "skin_vertices": 56922,
+  "source": "Original procedural dog geometry, 23-bone skeleton, anatomical skinning, facial details, materials and grooming, revised from the project's own U09 dog.",
   "sources": [
     {
       "file": "blender_dog.py",
-      "sha256": "9c96d2d4f11c938e8d1667da0681c2979012c518cb89a761491fcebde63d99bd"
+      "sha256": "49b75b31df74a8294d9f67d1da6261cfde8e52da509dd45e70ade761575272df"
     },
     {
       "file": "blender_dog_details.py",
-      "sha256": "c390639faab2c80d5ce01016afed37564c4c71deaa2ec5663e405137e6792a48"
+      "sha256": "cc593788accfa7c420e96d88ccb2f8c6c6c248829900144b0165454a8c826307"
     },
     {
       "file": "blender_dog_groom.py",

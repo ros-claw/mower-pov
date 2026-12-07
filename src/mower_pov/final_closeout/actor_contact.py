@@ -11,7 +11,7 @@ from math import atan2, cos, hypot, pi, sin, sqrt
 import numpy as np
 
 from ..actors.behavior import ActorPose, SampledTrack
-from ..actors.gait import DOG_LEGS, SOLE_TO_ANKLE_M, DogPose, LegPose, solve_knee
+from ..actors.gait import DOG_WALK_LEGS, SOLE_TO_ANKLE_M, DogPose, LegPose, solve_knee, walk_leg_targets
 from ..cases.regions import polygon_mask
 from ..terrain import sample_height
 
@@ -91,6 +91,7 @@ class FootContact:
     planted: bool
     stance_id: int | None
     pitch_rad: float = 0.
+    yaw_rad: float | None = None
 
 
 @dataclass(frozen=True)
@@ -100,6 +101,8 @@ class _Swing:
     origin: tuple[float, float, float]
     landing: tuple[float, float, float]
     lift_m: float
+    origin_yaw: float | None = None
+    landing_yaw: float | None = None
 
     def evaluate(self, time, support):
         u = (time - self.start_s) / (self.end_s - self.start_s)
@@ -107,7 +110,10 @@ class _Swing:
         x, y, z = tuple(a + (b - a) * blend for a, b in zip(self.origin, self.landing))
         curve = 16 * (u * (1. - u)) ** 2
         z = max(z, float(support.height_m((x, y)))) + self.lift_m * curve
-        return FootContact((x, y, z), False, None, (.50 - 1.02 * u) * curve)
+        yaw = (None if self.origin_yaw is None
+               else self.origin_yaw + _angle_delta(self.landing_yaw, self.origin_yaw) * blend)
+        pitch = (.40 - .83 * u) * curve if yaw is not None else (.50 - 1.02 * u) * curve
+        return FootContact((x, y, z), False, None, pitch, yaw)
 
 
 @dataclass(frozen=True)
@@ -115,6 +121,7 @@ class _FootPlan:
     name: str
     at_rest: tuple[float, float, float]
     steps: tuple[_Swing, ...]
+    rest_yaw: float | None = None
 
     @cached_property
     def liftoffs(self):
@@ -123,10 +130,10 @@ class _FootPlan:
     def evaluate(self, time, support):
         index = bisect_right(self.liftoffs, time) - 1
         if index < 0:
-            return FootContact(self.at_rest, True, 0)
+            return FootContact(self.at_rest, True, 0, yaw_rad=self.rest_yaw)
         step = self.steps[index]
         if time >= step.end_s:
-            return FootContact(step.landing, True, index + 1)
+            return FootContact(step.landing, True, index + 1, yaw_rad=step.landing_yaw)
         return step.evaluate(time, support)
 
 
@@ -155,10 +162,15 @@ HEDGEHOG_FEET = {
 }
 HEDGEHOG_SOLE_M = .0105
 _PHASE_BY_FOOT = {"front_left": .10, "hind_right": .37, "front_right": .60, "hind_left": .87}
+_LATERAL_ORDER = ("hind_left", "front_left", "hind_right", "front_right")
 
 
 def _blend(u):
     return u ** 3 * (10. + u * (-15. + 6. * u))
+
+
+def _angle_delta(target, origin):
+    return (target - origin + pi) % (2 * pi) - pi
 
 
 def _axes(heading):
@@ -186,6 +198,7 @@ class ActorMotionCache:
     stop_times_s: tuple[float, ...]
     support: SupportProvider
     attention_track: object | None = None
+    gait_cycles: np.ndarray | None = None
 
     def contacts_at(self, time_s):
         return {plan.name: plan.evaluate(time_s, self.support) for plan in self.plans}
@@ -214,43 +227,50 @@ class ActorMotionCache:
             look += attention * np.clip(bearing, -.33, .33)
         floor = float(np.interp(time_s, self.time_s, self.floor_m))
         if self.asset.kind == "dog":
-            return _dog_pose(root, feet, floor, float(sniff), float(look), time_s)
+            phase = float(np.interp(time_s, self.time_s, self.gait_cycles)) * (2 * pi)
+            return _dog_pose(root, feet, floor, float(sniff), float(look), time_s, phase)
         pitch = .025 * moving + .29 * sniff
         normal_breath = .002 * (1. - moving) * sin(2.8 * time_s)
         return _hedgehog_pose(root, feet, self.asset.scale, floor,
                               float(pitch) * .55, float(look) * .52, normal_breath)
 
 
-def _dog_pose(root, contacts, floor, sniff, look, time_s):
+def _dog_pose(root, contacts, floor, sniff, look, time_s, phase):
     forward, lateral = _axes(root.heading)
-    phase = root.distance * (2 * pi / .34)
-    body_z = floor + .006 * root.moving * (1. - cos(2 * phase)) - .013 * sniff
+    body_z = floor + .0024 * root.moving * (1. - cos(2 * phase)) - .008 * sniff
     pitch = .023 * root.moving + sniff * (.57 + .021 * sin(17. * time_s))
     neck = .021 * root.moving * sin(2 * phase - .35) + .29 * sniff
     proposed = []
-    for leg in DOG_LEGS:
+    for leg in DOG_WALK_LEGS:
         foot = contacts[leg.name]
         x, y, z = foot.foot_world
         px, py = _rotate_local((x, y), root.xy, forward, lateral)
         q = foot.pitch_rad
-        hip = np.array((leg.x, leg.y * .79, .341))
-        ankle = np.array((px + sin(q) * SOLE_TO_ANKLE_M, py, z + cos(q) * SOLE_TO_ANKLE_M))
-        span = hypot(*(ankle[:2] - hip[:2]))
-        reach = leg.upper + leg.lower - .001
+        yaw = _angle_delta(foot.yaw_rad, root.heading)
+        sole_offset = sin(q) * SOLE_TO_ANKLE_M
+        ankle = np.array((px + cos(yaw) * sole_offset, py + sin(yaw) * sole_offset,
+                          z + cos(q) * SOLE_TO_ANKLE_M))
+        hip, hock = walk_leg_targets(leg, ankle, q)
+        joint = ankle if hock is None else hock
+        span = hypot(*(joint[:2] - hip[:2]))
+        reach = leg.upper + leg.lower - .0015
         if span >= reach:
             raise ValueError(f"{leg.name} contact target exceeds horizontal joint reach ({span:.3f} m)")
-        body_z = min(body_z, ankle[2] - hip[2] + sqrt(reach ** 2 - span ** 2))
-        proposed.append((leg, hip, ankle, foot))
+        body_z = min(body_z, joint[2] - hip[2] + sqrt(reach ** 2 - span ** 2))
+        proposed.append((leg, hip, hock, ankle, foot, yaw))
     legs = {}
-    for leg, hip, ankle, foot in proposed:
+    for leg, hip, hock, ankle, foot, yaw in proposed:
         ankle[2] -= body_z
-        knee = solve_knee(hip, ankle, leg)
+        if hock is not None:
+            hock[2] -= body_z
+        knee = solve_knee(hip, ankle if hock is None else hock, leg)
         legs[leg.name] = LegPose(foot.foot_world, foot.planted, tuple(hip), tuple(knee), tuple(ankle),
-                                paw_pitch_rad=foot.pitch_rad)
+                                paw_pitch_rad=foot.pitch_rad, hock=None if hock is None else tuple(hock),
+                                paw_yaw_rad=yaw)
     tail = .11 * root.moving * sin(phase - .42) + .09 * look
     return DogPose(root, float(body_z), legs, head_yaw_rad=look, head_pitch_rad=pitch,
                    neck_pitch_rad=neck, tail_yaw_rad=tail,
-                   ear_pitch_rad=.06 * root.moving * sin(2 * phase) + .10 * pitch)
+                   ear_pitch_rad=.06 * root.moving * sin(2 * phase) + .10 * pitch, gait_phase_rad=phase)
 
 
 def _hedgehog_pose(root, contacts, scale, floor, pitch, look, breath):
@@ -276,6 +296,23 @@ def _edge_windows(active, times):
         else:
             intervals.append((int(first), int(stop)))
     return tuple(intervals)
+
+
+def _box_mean(times, values, half_span, lead=0.):
+    """Integrate the piecewise-linear keys, including holds beyond either end."""
+    duration = np.diff(times)
+    sides = np.diff(values) / duration
+    integral = np.r_[0., np.cumsum(.5 * (values[1:] + values[:-1]) * duration)]
+
+    def area(unbounded):
+        keys = np.clip(unbounded, times[0], times[-1])
+        index = np.clip(np.searchsorted(times, keys, side="right") - 1, 0, len(sides) - 1)
+        span = keys - times[index]
+        tail = (unbounded - keys) * np.where(unbounded < times[0], values[0], values[-1])
+        return integral[index] + span * (values[index] + .5 * span * sides[index]) + tail
+
+    center = times + lead
+    return (area(center + half_span) - area(center - half_span)) / (2 * half_span)
 
 
 def _foot_plans(times, xy, headings, metric, windows, feet, support, stride, stance, lift, radius):
@@ -312,6 +349,79 @@ def _foot_plans(times, xy, headings, metric, windows, feet, support, stride, sta
     return tuple(result)
 
 
+def _dog_foot_plans(times, xy, headings, travel, support):
+    # Lateral sequence, consistent with the dog walks in Catavitello et al.
+    # Uneven motion changes the phase rate. A turn also advances the clock,
+    # so planted paws can step around the torso instead of twisting with it.
+    speed = travel / np.diff(times)
+    turning = abs(np.diff(headings))
+    stride = np.interp(speed, (0., .20, .50, .80), (.185, .235, .302, .337))
+    windows = []
+    for start, stop in _edge_windows((travel > 1e-9) | (turning > 1e-8), times):
+        translated = np.flatnonzero(travel[start:stop] > 1e-9)
+        if len(translated):
+            last_motion = start + int(translated[-1]) + 1
+            if turning[last_motion:stop].sum() < .055:
+                stop = last_motion  # Finish the feet before the last small neck/body settling turn.
+        walked = np.cumsum(travel[start:stop])
+        part = _blend(np.clip((walked - .055) / .19, 0., 1.))
+        # The first stride leaves a square stand, with no early forefoot reach
+        # already stored in the previous stance. Use shorter steps to start.
+        stride[start:stop] = .143 + part * (stride[start:stop] - .143)
+        windows.append((start, stop))
+    metric = np.r_[0., (travel / stride + 1.52 * turning).cumsum()]
+    phases = np.zeros_like(times)
+    for j, (start, stop) in enumerate(windows):
+        phases[start:stop + 1] = metric[start:stop + 1] - metric[start]
+        next_start = windows[j + 1][0] if j + 1 < len(windows) else len(times)
+        phases[stop + 1:next_start] = phases[stop]
+
+    def seat(t, spec):
+        center = np.array([np.interp(t, times, row) for row in xy.T])
+        heading = float(np.interp(t, times, headings))
+        forward, lateral = _axes(heading)
+        point = center + spec.x * forward + spec.y * lateral
+        return tuple(map(float, support._seat(point, .068))), heading
+
+    flight = .286
+    result = []
+    for spec in DOG_WALK_LEGS:
+        anchor, angle = seat(times[0], spec)
+        at_rest, rest_yaw = anchor, angle
+        steps = []
+        for start, stop in windows:
+            clock = metric[start:stop + 1] - metric[start]
+            clock_time = times[start:stop + 1]
+            total = float(clock[-1])
+            heading_ahead = np.interp(times[start] + .42, clock_time, headings[start:stop + 1])
+            order = _LATERAL_ORDER if heading_ahead >= headings[start] else _LATERAL_ORDER[2:] + _LATERAL_ORDER[:2]
+            first = .018 + order.index(spec.name) / 4.
+            pivots = np.arange(first, total - .044, 1.)
+            for index, begin in enumerate(pivots):
+                end = min(begin + flight, total)
+                start_s, end_s = np.interp((begin, end), clock, clock_time)
+                if end_s - start_s < .062:
+                    continue
+                if end_s - start_s > .32:
+                    if end < total - .04:
+                        start_s = end_s - .32
+                    else:
+                        end_s = start_s + .32
+                destination = end + (1. - flight) / 2.
+                if index == len(pivots) - 1:
+                    destination = min(end + .49, max(destination, total - .075))
+                contact_t = np.interp(min(destination, total), clock, clock_time)
+                landing, yaw = seat(contact_t, spec)
+                step = hypot(landing[0] - anchor[0], landing[1] - anchor[1])
+                lift = .019 + .045 * min(.29, step)
+                steps.append(_Swing(float(start_s), float(end_s), anchor, landing,
+                                    lift * min(1., (end - begin) / flight), angle, yaw))
+                anchor, angle = landing, yaw
+        result.append(_FootPlan(spec.name, at_rest, tuple(steps), rest_yaw))
+    phases.setflags(write=False)
+    return tuple(result), tuple(windows), phases
+
+
 def bake_actor_motion(actor: ActorAsset, root_track, support: SupportProvider, seed: int,
                       *, attention_track=None) -> ActorMotionCache:
     """Build fixed contacts from sealed actor poses. This cache is renderer-only."""
@@ -331,29 +441,36 @@ def bake_actor_motion(actor: ActorAsset, root_track, support: SupportProvider, s
         raise ValueError("actor root track must contain finite, ordered pose samples")
 
     xy, source_yaw, distance = samples[:, :2], np.unwrap(samples[:, 2]), samples[:, 3]
-    lean = .27 if actor.kind == "dog" else .23
-    offsets = np.linspace(-lean, lean, 13)
-    weights = (1. - (offsets / lean) ** 2) ** 2
-    yaw = np.average([np.interp(times + dt, times, source_yaw) for dt in offsets],
-                     axis=0, weights=weights)
-    moving = np.average([np.interp(times + dt, times, samples[:, 4]) for dt in offsets[4:9]], axis=0)
+    offsets = np.linspace(-.23, .23, 13)
+    if actor.kind == "dog":
+        # Render-only preparation for the recorded direction change. The
+        # position, world clock and actor that enters the policy stay sealed.
+        yaw = _box_mean(times, _box_mean(times, source_yaw, .43), .43, lead=.30)
+    else:
+        weights = (1. - (offsets / .23) ** 2) ** 2
+        yaw = np.average([np.interp(times + dt, times, source_yaw) for dt in offsets],
+                         axis=0, weights=weights)
+    local_offsets = np.linspace(-.095, .095, 5) if actor.kind == "dog" else offsets[4:9]
+    moving = np.average([np.interp(times + dt, times, samples[:, 4]) for dt in local_offsets], axis=0)
     moving = np.clip(moving, 0., 1.)
     raw_floor = support.height_m(xy)
-    floor = np.average([np.interp(times + dt, times, raw_floor) for dt in offsets[3:10]], axis=0)
-    turn_radius = .127 if actor.kind == "dog" else .053 * actor.scale
+    floor_offsets = np.linspace(-.114, .114, 7) if actor.kind == "dog" else offsets[3:10]
+    floor = np.average([np.interp(times + dt, times, raw_floor) for dt in floor_offsets], axis=0)
     travel = np.linalg.norm(np.diff(xy, axis=0), axis=1)
-    turning = np.abs(np.diff(yaw))
-    metric = np.r_[0., (travel + turn_radius * turning).cumsum()]
-    windows = _edge_windows(np.diff(metric) > 1e-10, times)
-    feet = {leg.name: (leg.x, leg.y) for leg in DOG_LEGS} if actor.kind == "dog" else {
-        name: (x * actor.scale, y * actor.scale) for name, (x, y) in HEDGEHOG_FEET.items()
-    }
-    size = actor.scale
-    stride, stance, lift = (.34, .62, .047) if actor.kind == "dog" else (.102 * size, .71, .017 * size)
-    radius = .068 if actor.kind == "dog" else .030 * size
-    plans = _foot_plans(times, xy, yaw, metric, windows, feet, support, stride, stance, lift, radius)
+    phases = None
+    if actor.kind == "dog":
+        plans, windows, phases = _dog_foot_plans(times, xy, yaw, travel, support)
+    else:
+        size = actor.scale
+        turning = np.abs(np.diff(yaw))
+        metric = np.r_[0., (travel + .053 * size * turning).cumsum()]
+        windows = _edge_windows(np.diff(metric) > 1e-10, times)
+        feet = {name: (x * size, y * size) for name, (x, y) in HEDGEHOG_FEET.items()}
+        plans = _foot_plans(times, xy, yaw, metric, windows, feet, support, .102 * size, .71, .017 * size,
+                            .030 * size)
     stops = (-float("inf"), *(float(times[stop]) for _, stop in windows))
-    digest = sha256(json.dumps(["u09-world-contact-v1", asdict(actor), seed,
+    version = "u09-dog-lateral-walk-v2" if actor.kind == "dog" else "u09-world-contact-v1"
+    digest = sha256(json.dumps([version, asdict(actor), seed,
                                 [asdict(p) for p in support.patches]],
                                sort_keys=True, allow_nan=False).encode())
     for array in (times, samples, support.terrain.height_m, support.terrain.origin_xy_m,
@@ -365,7 +482,7 @@ def bake_actor_motion(actor: ActorAsset, root_track, support: SupportProvider, s
     for array in (times, xy, yaw, distance, floor, moving):
         array.setflags(write=False)
     return ActorMotionCache(digest.hexdigest(), actor.groom_binding_digest, times, actor, xy, yaw,
-                            distance, floor, moving, plans, stops, support, attention_track)
+                            distance, floor, moving, plans, stops, support, attention_track, phases)
 
 
 @dataclass(frozen=True)

@@ -10,7 +10,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..actors.gait import DOG_LEGS, SOLE_TO_ANKLE_M, STANCE_FRACTION, STRIDE_M, solve_knee
+from ..actors import gait as dog_gait
+from ..actors.gait import DOG_LEGS, STANCE_FRACTION, STRIDE_M
 from .blender_dog_legacy import _bind, _color_attribute, _ease, _rig, _sweep
 
 
@@ -26,13 +27,17 @@ def _bone_specs():
     }
     for sign in (-1, 1):
         bones[f"ear{sign:+}"] = ((.279, sign * .055, .545), (.270, sign * .103, .473), "head")
-    for spec in DOG_LEGS:
-        hip = np.array([spec.x, spec.y * .79, .341])
-        ankle = np.array([spec.x, spec.y, SOLE_TO_ANKLE_M])
-        knee = solve_knee(hip, ankle, spec)
+    for spec in dog_gait.DOG_WALK_LEGS:
+        leg = dog_gait.neutral_dog_leg(spec)
+        hip, knee, ankle = map(np.asarray, (leg.hip, leg.knee, leg.ankle))
+        hock = None if leg.hock is None else np.asarray(leg.hock)
         bones[spec.name + ".upper"] = (hip, knee, "chest" if spec.x > 0 else "pelvis")
-        bones[spec.name + ".lower"] = (knee, ankle, spec.name + ".upper")
-        bones[spec.name + ".paw"] = (ankle, ankle + [.052, 0., 0.], spec.name + ".lower")
+        lower = spec.name + ".lower"
+        bones[lower] = (knee, ankle if hock is None else hock, spec.name + ".upper")
+        if hock is not None:
+            bones[spec.name + ".hock"] = (hock, ankle, lower)
+        bones[spec.name + ".paw"] = (ankle, ankle + [.052, 0., 0.],
+                                     lower if hock is None else spec.name + ".hock")
     return bones
 
 
@@ -44,11 +49,11 @@ def _fit_distal_profile(x):
 def _anatomy(bones):
     trunk = [
         (-.292, 0., .384, .015, .021), (-.276, 0., .378, .048, .051),
-        (-.247, 0., .370, .077, .077), (-.205, 0., .364, .095, .097),
-        (-.149, 0., .374, .094, .085), (-.098, 0., .388, .084, .073),
+        (-.247, 0., .370, .077, .077), (-.205, 0., .368, .092, .092),
+        (-.149, 0., .375, .092, .083), (-.098, 0., .388, .084, .073),
         (-.046, 0., .381, .091, .081), (.012, 0., .365, .104, .105),
-        (.071, 0., .357, .114, .114), (.124, 0., .358, .107, .123),
-        (.187, 0., .367, .086, .112), (.231, 0., .386, .064, .090),
+        (.071, 0., .360, .105, .108), (.124, 0., .364, .106, .118),
+        (.187, 0., .369, .085, .108), (.231, 0., .386, .064, .087),
         (.267, 0., .402, .047, .045), (.278, 0., .407, .011, .014),
     ]
     neck = [
@@ -87,31 +92,40 @@ def _anatomy(bones):
             (.274, sign * .082, .439 + tilt, .004, .0025),
         ]
         profiles.append((ear, (1., 0., 0.)))
-    for spec in DOG_LEGS:
+    for spec in dog_gait.DOG_WALK_LEGS:
         hip, knee, _ = bones[spec.name + ".upper"]
-        _, ankle, _ = bones[spec.name + ".lower"]
-        # Upper volume extends into the shoulder or haunch. Forelegs are more
-        # columnar than the broad haunch and swept rear hock.
+        _, lower_end, _ = bones[spec.name + ".lower"]
+        ankle, _, _ = bones[spec.name + ".paw"]
+        # The front arm grows out of the chest and narrows to a long, almost
+        # straight forearm. The rear has a broad thigh, low hock and short metatarsus.
         front = spec.x > 0
         upper = knee - hip
-        lower = ankle - knee
-        shoulder = hip - .34 * upper
+        lower = lower_end - knee
+        inward = np.array([0., -.022 * np.sign(hip[1]), 0.])
+        shoulder = hip - .61 * upper + inward + [-.018, 0., 0.]
         side = (0., 1., 0.)
-        profiles.append(([
-            (*shoulder, .032, .042), (*hip, .042 if front else .052, .068 if front else .075),
-            (*(hip + .28 * upper), .036 if front else .046, .050 if front else .062),
-            (*(hip + .64 * upper), .028 if front else .031, .034 if front else .041),
-            (*knee, .022, .023), (*(knee + .18 * lower), .022, .021),
-            (*(knee + .44 * lower), .020, .021),
-            (*(knee + .73 * lower), .0165, .018), (*ankle, .018, .019),
-            (*(ankle + .060 * lower), .016, .016),
-        ], side))
+        sections = [
+            (*shoulder, .020, .027),
+            (*(hip + .53 * inward), .034 if front else .041, .053 if front else .060),
+            (*(hip + .29 * upper + .24 * inward), .029 if front else .039, .045 if front else .051),
+            (*(hip + .65 * upper), .024 if front else .033, .033 if front else .043),
+            (*knee, .021, .022 if front else .029),
+            (*(knee + .25 * lower), .019 if front else .022, .020 if front else .026),
+            (*(knee + .66 * lower), .0165, .0175 if front else .019),
+        ]
+        if not front:
+            metatarsus = ankle - lower_end
+            sections += [(*lower_end, .017, .017),
+                         (*(lower_end + .40 * metatarsus), .015, .014)]
+        sections += [(*ankle, .017, .019),
+                     (*(ankle + .010 * (ankle - knee) / np.linalg.norm(ankle - knee)), .013, .014)]
+        profiles.append((sections, side))
         x, y, _ = ankle
         profiles.append(([
-            (x - .031, y, .019, .009, .010), (x - .019, y, .019, .020, .020),
-            (x, y, .019, .025, .022), (x + .019, y, .017, .028, .020),
-            (x + .032, y, .015, .025, .016), (x + .044, y, .013, .018, .012),
-            (x + .050, y, .013, .008, .006),
+            (x - .027, y, .020, .008, .010), (x - .017, y, .020, .018, .019),
+            (x, y, .019, .023, .022), (x + .017, y, .017, .025, .020),
+            (x + .029, y, .015, .023, .017), (x + .036, y, .014, .016, .012),
+            (x + .041, y, .014, .007, .007),
         ], side))
     return profiles
 
@@ -137,7 +151,7 @@ def _build_surface(bpy, bones, coat):
     source.data.remesh_voxel_size = .0042
     bpy.ops.object.voxel_remesh()
     smooth = source.modifiers.new("Smooth the anatomical union", 'SMOOTH')
-    smooth.factor, smooth.iterations = .95, 8
+    smooth.factor, smooth.iterations = .95, 12
     bpy.ops.object.modifier_apply(modifier=smooth.name)
     source.name = "Terrier continuous skin"
     source.data.name = "Welded terrier skin"
@@ -164,10 +178,11 @@ def _build_surface(bpy, bones, coat):
     pinna_rim = np.exp(-(((x - .270 + .16 * (z - .487)) / .009) ** 2
                          + ((z - .487) / .033) ** 2))
     y += np.sign(y) * _ease(.068, .085, np.abs(y)) * (.0031 * pinna_rim - .0049 * pinna)
-    for leg in DOG_LEGS:
-        front = _ease(leg.x + .014, leg.x + .039, x) * _ease(.009, .025, z)
-        front *= 1. - _ease(leg.x + .051, leg.x + .061, x)
-        width = (y - leg.y) / .029
+    for leg in dog_gait.DOG_WALK_LEGS:
+        ankle = bones[leg.name + ".paw"][0]
+        front = _ease(ankle[0] + .012, ankle[0] + .033, x) * _ease(.009, .025, z)
+        front *= 1. - _ease(ankle[0] + .041, ankle[0] + .050, x)
+        width = (y - ankle[1]) / .029
         grooves = (.5 + .5 * np.cos(4. * np.pi * width)) ** 3
         z -= .0036 * front * (1. - _ease(.029, .046, z)) * grooves * (np.abs(width) < 1.)
     source.data.vertices.foreach_set("co", points.astype(np.float32).ravel())
@@ -198,42 +213,59 @@ def _skin_weights(points, bones):
     weights["tail_tip"] = tail * tip
 
     for sign in (-1, 1):
-        ear = (_ease(.063, .095, y * sign) * (1. - _ease(.286, .319, x))
+        ear = (_ease(.063, .095, y * sign) * _ease(.204, .239, x)
+               * (1. - _ease(.286, .319, x))
                * _ease(.424, .459, z))
         for name in ("head", "neck", "chest"):
             weights[name] *= 1. - ear
         weights[f"ear{sign:+}"] = ear
 
-    # Estimate ownership using distance to each limb in the rest surface.
-    # Falloff keeps the opposite knee from pulling on the stifle.
-    def segment_distance(start, end):
-        axis = end - start
-        t = np.clip(((points - start) @ axis) / (axis @ axis), 0., 1.)
-        return ((points - start - t[:, None] * axis) ** 2).sum(axis=1)
+    leg_share = np.zeros(len(points))
+    for spec in dog_gait.DOG_WALK_LEGS:
+        arm = spec.name + ".upper"
+        shin = spec.name + ".lower"
+        hock = spec.name + ".hock"
+        paw = spec.name + ".paw"
+        hip, knee, _ = bones[arm]
+        _, lower_end, _ = bones[shin]
+        ankle, _, _ = bones[paw]
+        chain = (hip, knee, lower_end) if hock not in bones else (hip, knee, lower_end, ankle)
+        offsets = [points - start for start in chain[:-1]]
+        axes = [end - start for start, end in zip(chain, chain[1:])]
+        distances = []
+        for offset, axis in zip(offsets, axes):
+            t = np.clip((offset @ axis) / (axis @ axis), 0., 1.)
+            distances.append(np.linalg.norm(offset - t[:, None] * axis, axis=1))
+        # Own only the nearby shoulder/haunch and its own side. The sternum
+        # and abdomen between the legs remain driven by the axial skeleton.
+        collar = _ease(.120, .327, z)
+        reach = .061 + .053 * collar
+        distance = np.minimum.reduce(distances)
+        near = 1. - _ease(.044 + .012 * collar, reach, distance)
+        side = _ease(.026, .042 + .043 * collar, y * np.sign(spec.y))
+        share = near * side * (1. - _ease(.236, .405, z))
+        leg_share += share
 
-    distances = []
-    for spec in DOG_LEGS:
-        hip, knee, _ = bones[spec.name + ".upper"]
-        _, ankle, _ = bones[spec.name + ".lower"]
-        distances.append(np.minimum(segment_distance(hip, knee), segment_distance(knee, ankle)))
-    distances = np.column_stack(distances)
-    limb_mix = np.exp(-(distances - distances.min(axis=1, keepdims=True)) / .00065)
-    limb_mix[limb_mix < .001] = 0.
-    limb_mix /= limb_mix.sum(axis=1, keepdims=True)
-    region = _ease(.023, .083, np.abs(y)) * np.maximum(1 - _ease(-.135, -.052, x), _ease(-.044, .069, x))
-    leg_share = np.maximum(region * (1 - _ease(.218, .408, z)), 1 - _ease(.212, .263, z))
-    for i, spec in enumerate(DOG_LEGS):
-        name = spec.name
-        knee = bones[name + ".upper"][1]
-        share = leg_share * limb_mix[:, i]
-        upper = _ease(knee[2] - .032, knee[2] + .046, z)
-        # Keep the sole and digits rigid all swing long.
-        paw = 1. - _ease(.050, .104, z)
-        weights[name + ".upper"] = share * upper
-        weights[name + ".lower"] = share * (1. - upper) * (1. - paw)
-        weights[name + ".paw"] = share * (1. - upper) * paw
+        # Blend through each joint in its local flexion plane. A global Z
+        # ramp makes an oblique stifle pull along an entire side of the leg.
+        unit_axes = [axis / np.linalg.norm(axis) for axis in axes]
+        knee_axis = unit_axes[0] + unit_axes[1]
+        knee_s = (points - knee) @ (knee_axis / np.linalg.norm(knee_axis))
+        below_knee = _ease(-.032, .033, knee_s)
+        onto_paw = 1. - _ease(.039, .079, z)
+        weights[arm] = share * (1. - below_knee)
+        distal = share * below_knee
+        weights[paw] = distal * onto_paw
+        if hock in bones:
+            hock_axis = unit_axes[1] + unit_axes[2]
+            hock_s = (points - lower_end) @ (hock_axis / np.linalg.norm(hock_axis))
+            below_hock = _ease(-.022, .020, hock_s)
+            weights[hock] = distal * (1. - onto_paw) * below_hock
+            weights[shin] = distal * (1. - onto_paw) * (1. - below_hock)
+        else:
+            weights[shin] = distal * (1. - onto_paw)
     for name in ("pelvis", "spine", "chest", "neck", "head", "tail", "tail_tip", "ear-1", "ear+1"):
-        weights[name] *= 1. - leg_share
+        weights[name] *= np.maximum(0., 1. - leg_share)
     values = np.column_stack(list(weights.values()))
     values /= values.sum(axis=1, keepdims=True)
     return values
@@ -270,40 +302,21 @@ def _coat_colors(vertices):
     return mixed
 
 
-def _pose_correctives(surface, points, bones):
-    """Restore soft tissue volume around the outside of a loaded joint."""
-    surface.shape_key_add(name="Rest")
-    x, y, z = points.T
-    correctives = {}
-    smoothing = np.zeros(len(points))
-    for leg in DOG_LEGS:
-        hip, knee, _ = bones[leg.name + ".upper"]
-        _, ankle, _ = bones[leg.name + ".lower"]
-        side = np.sign(leg.y)
-        outer = _ease(.042, .089, y * side)
-        shoulder = np.exp(-(((x - hip[0]) / .061)**2 + ((z - hip[2]) / .053)**2))
-        joint = np.exp(-(((x - knee[0]) / .033)**2 + ((z - knee[2]) / .033)**2))
-        smoothing = np.maximum(smoothing, _ease(.018, .053, y * side) * np.maximum(shoulder, joint))
-        spread = outer * (.0046 * shoulder + .0031 * joint)
-        corrected = points.copy()
-        corrected[:, 1] += side * spread
-        corrected[:, 0] += (.0018 if leg.x < 0 else -.0015) * outer * joint
-        key = surface.shape_key_add(name=f"Loaded {leg.name}")
-        key.data.foreach_set("co", corrected.astype("f").ravel())
-        correctives[leg.name] = (key, np.linalg.norm(ankle - hip))
-    return correctives, smoothing
-
-
-def _smooth_joints(surface, influence):
-    region = surface.vertex_groups.new(name="Shoulder, elbow and stifle skin")
+def _smooth_joints(surface, bones, weights):
+    # A modest post-deform pass preserves the rest surface detail and affects
+    # only tissue shared by bones. Paw edges, facial features and the ventral
+    # midline are excluded.
+    limb = weights[:, [i for i, name in enumerate(bones) if "." in name]].sum(axis=1)
+    influence = _ease(.03, .48, limb) * (1. - _ease(.82, 1., weights.max(axis=1)))
+    region = surface.vertex_groups.new(name="Shared muscle and joint skin")
     strength = np.rint(influence * 32).astype("i")
     for value in range(1, 33):
         indices = np.flatnonzero(strength == value)
         if len(indices):
             region.add(indices.tolist(), value / 32., "REPLACE")
-    soft = surface.modifiers.new("Smooth local soft tissue flexion", "SMOOTH")
+    soft = surface.modifiers.new("Preserve rest detail on flexed tissue", "CORRECTIVE_SMOOTH")
     soft.vertex_group = region.name
-    soft.factor, soft.iterations = .82, 15
+    soft.factor, soft.iterations = .55, 7
 
 
 @dataclass
@@ -312,7 +325,6 @@ class SkinnedDog:
     surface: object
     bones: dict
     groom: object | None = None
-    correctives: dict | None = None
 
     @property
     def groom_binding_digest(self):
@@ -327,7 +339,8 @@ class SkinnedDog:
             name = spec.name + ".paw"
             rest = self.rig.data.bones[name].matrix_local
             pose = self.rig.pose.bones[name].matrix
-            sole = rest.inverted() @ Vector((spec.x, spec.y, 0.))
+            ankle = self.bones[name][0]
+            sole = rest.inverted() @ Vector((ankle[0], ankle[1], 0.))
             anchors[spec.name] = self.rig.matrix_world @ pose @ sole
         return anchors
 
@@ -341,8 +354,12 @@ class SkinnedDog:
         root = gait.root
         self.rig.location = (*root.xy, gait.body_z)
         self.rig.rotation_euler[2] = root.heading
-        phase = root.distance * (2 * np.pi / STRIDE_M)
+        contact_phase = getattr(gait, "gait_phase_rad", None)
+        phase = root.distance * (2 * np.pi / STRIDE_M) if contact_phase is None else contact_phase
         moving = root.moving
+        # The modern leg solver supplies fixed root-local upper attachment
+        # points. Keep their supporting axial bones aligned through the step.
+        axial_sway = moving if contact_phase is None else 0.
         rest = self.rig.data.bones
         head_yaw = getattr(gait, "head_yaw_rad", None)
         head_pitch = getattr(gait, "head_pitch_rad", None)
@@ -350,9 +367,9 @@ class SkinnedDog:
         tail_yaw = getattr(gait, "tail_yaw_rad", None)
         ear_pitch = getattr(gait, "ear_pitch_rad", None)
         transforms = {
-            "pelvis": turn(self.bones["pelvis"][0], 'X', .030 * moving * np.sin(phase)),
-            "spine": turn(self.bones["spine"][0], 'Z', .023 * moving * np.sin(phase - .42)),
-            "chest": turn(self.bones["chest"][0], 'Y', -.020 * moving * np.cos(2 * phase)),
+            "pelvis": turn(self.bones["pelvis"][0], 'X', .030 * axial_sway * np.sin(phase)),
+            "spine": turn(self.bones["spine"][0], 'Z', .023 * axial_sway * np.sin(phase - .42)),
+            "chest": turn(self.bones["chest"][0], 'Y', -.020 * axial_sway * np.cos(2 * phase)),
             "neck": turn(self.bones["neck"][0], 'Y', neck_pitch if neck_pitch is not None
                          else .025 * moving * np.sin(2 * phase - .35)),
             "head": (turn(self.bones["head"][0], 'Z', head_yaw if head_yaw is not None
@@ -375,12 +392,12 @@ class SkinnedDog:
             targets[name] = motion[name] @ rest[name].matrix_local
         for spec in DOG_LEGS:
             name, leg = spec.name, gait.legs[spec.name]
-            if self.correctives:
-                key, resting_length = self.correctives[name]
-                length = np.linalg.norm(np.subtract(leg.ankle, leg.hip))
-                key.value = float(_ease(.012, .090, resting_length - length))
             joints = (leg.hip, leg.knee, leg.ankle)
-            for suffix, start, end in zip((".upper", ".lower"), joints, joints[1:]):
+            suffixes = (".upper", ".lower")
+            if name + ".hock" in self.bones:
+                joints = (leg.hip, leg.knee, leg.hock, leg.ankle)
+                suffixes = (*suffixes, ".hock")
+            for suffix, start, end in zip(suffixes, joints, joints[1:]):
                 full_name = name + suffix
                 direction = (Vector(end) - Vector(start)).normalized()
                 z_axis = Vector((0., 1., 0.))
@@ -398,6 +415,9 @@ class SkinnedDog:
                 pitch = (.82 - 1.65 * flight) * np.sin(np.pi * flight) ** 2
             if pitch:
                 targets[paw] = Matrix.Rotation(pitch, 4, 'Y') @ targets[paw]
+            yaw = getattr(leg, "paw_yaw_rad", None)
+            if yaw:
+                targets[paw] = Matrix.Rotation(yaw, 4, 'Z') @ targets[paw]
             targets[paw].translation = leg.ankle
 
         # Convert the solved global pose into bone-local channels. This avoids
@@ -468,9 +488,8 @@ def make_dog(bpy, seed, *, groom=True, clay=False, legacy=False):
     weights = _skin_weights(points, bones)
     colors = _coat_colors(points)
     _color_attribute(surface, colors)
-    correctives, smoothing = _pose_correctives(surface, points, bones)
     _bind(surface, rig, dict(zip(bones, weights.T)))
-    _smooth_joints(surface, smoothing)
+    _smooth_joints(surface, bones, weights)
     make_details(bpy, rig, surface, points)
     if clay:
         grey = material(bpy, "Neutral dog clay", (.31, .31, .31), .81)
@@ -479,4 +498,4 @@ def make_dog(bpy, seed, *, groom=True, clay=False, legacy=False):
                 obj.data.materials.clear()
                 obj.data.materials.append(grey)
     short_coat = make_groom(bpy, surface, rig, points, colors, seed) if groom and not clay else None
-    return SkinnedDog(rig, surface, bones, short_coat, correctives)
+    return SkinnedDog(rig, surface, bones, short_coat)

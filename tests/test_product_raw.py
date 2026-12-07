@@ -117,3 +117,47 @@ def test_chapter_times_come_from_simulation_frame_numbers(tmp_path):
         "2\n00:00:04,033 --> 00:00:07,000\n阶段二\n"
     )
     assert "TIMEBASE=1/30\nSTART=121\nEND=210\ntitle=阶段二" in chapters.read_text()
+
+
+def test_render_ledgers_use_the_registered_hd_preset(tmp_path):
+    from mower_pov.cache import compute_run_id
+    from mower_pov.cases.evidence import write_json
+    from render_product_raw import _source_frames
+
+    for name, frames in (("shard-00-gpu-0", [0, 1]), ("shard-01-gpu-1", [1, 2])):
+        folder = tmp_path / name
+        folder.mkdir()
+        identity = {"frames": frames, "gpu_index": int(name[-1]), "run_id": "bundle",
+                    "fps": 30, "preset": "continuous-hd", "device": "OPTIX",
+                    "deep_focus": True, "format": "PNG", "linear": False}
+        write_json(folder / "request.json", {"fingerprint": compute_run_id(identity), "identity": identity})
+
+    plan = {"shards": ["shard-00-gpu-0", "shard-01-gpu-1"], "bundle_id": "bundle",
+            "frame_count": 3, "preset": "continuous-hd"}
+    with pytest.raises(ValueError, match="duplicate source frame 1"):
+        _source_frames(tmp_path, plan, 0, 3)
+
+
+def test_hd_hud_maintains_the_same_proportions_as_the_standard_film(tmp_path):
+    from render_product_raw import _encode_window
+
+    if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+        pytest.skip("requires ffmpeg and ffprobe")
+    picture = tmp_path / "frame.png"
+    Image.new("RGB", (1920, 1080), "blue").save(picture)
+    audio = tmp_path / "source.wav"
+    with wave.open(str(audio), "wb") as snd:
+        snd.setparams((2, 2, 48_000, 0, "NONE", "not compressed"))
+        snd.writeframes(b"\0\0\0\0" * 1600)
+    hud = tmp_path / "hud.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba",
+                    "-s", "312x184", "-framerate", "30", "-i", "-", "-c:v", "ffv1",
+                    "-pix_fmt", "bgra", str(hud)],
+                   input=bytes((0, 255, 0, 255)) * (312 * 184), check=True)
+
+    output = tmp_path / "film.mp4"
+    _encode_window(output, {0: picture}, 0, 1, audio, hud=hud, dimensions=(1920, 1080))
+    pixels = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output), "-an",
+                                      "-vf", "crop=2:2:1430:70", "-threads", "1", "-f", "rawvideo",
+                                      "-pix_fmt", "rgb24", "-"])
+    assert pixels[1] > 245 and pixels[2] < 15

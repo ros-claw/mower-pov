@@ -1,4 +1,4 @@
-"""Render the sealed U04 mission at its original 30 fps cadence."""
+"""Render a sealed product mission at its original 30 fps cadence."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -120,11 +120,11 @@ def _shards(frame_count, devices, windows):
     return tuple(jobs)
 
 
-def _render_shards(bundle, scratch, blender, shards):
+def _render_shards(bundle, scratch, blender, shards, preset):
     def render(shard):
         folder = scratch / shard.name
         print(f"{shard.name}: {len(shard.frames)} frames", flush=True)
-        result = render_frames(RenderRequest(bundle, shard.frames, PRESET, folder, blender,
+        result = render_frames(RenderRequest(bundle, shard.frames, preset, folder, blender,
                                              device="OPTIX", gpu_index=shard.device,
                                              deep_focus=True, png_only=True))
         if result.failed_frames or result.produced_frames != shard.frames:
@@ -145,6 +145,14 @@ def _prepare(args):
     stage = read_json(episode / "continuous-course.json")
     camera = {"dock_pose": stage["dock_pose"], "undock_s": stage["undock_s"], **stage["docking"],
               "camera_edition": "cinematic"}
+    if args.presentation_profile is not None:
+        from mower_pov.final_closeout.geometry_audit import resolved_profile
+
+        profile = resolved_profile(args.presentation_profile, trace.config.mower,
+                                   cut_height_m=trace.config.grass.cut_height_m)
+        lock = Path(__file__).resolve().parents[1] / "assets" / "animals" / "dog" / "assets.lock.json"
+        camera.update(vehicle_profile_id=profile.id, animal_asset_id="u09-closeout-actors",
+                      dog_asset_lock_sha256=hash_file(lock))
     bundle = _bundle(spec, trace, args.output / "state", product=camera)
     return episode, trace, stage, bundle
 
@@ -160,12 +168,12 @@ def _render_stage(args, trace, stage, bundle):
     args.scratch.mkdir(parents=True, exist_ok=True)
     plan_path = args.scratch / "render-plan.json"
     plan = {"state_id": trace.state_id, "bundle_id": bundle.name, "frame_count": frame_count,
-            "fps": FPS, "preset": PRESET, "shards": [shard.name for shard in shards],
+            "fps": FPS, "preset": args.preset, "shards": [shard.name for shard in shards],
             "previews": [{"tag": row.tag, "first": row.first, "stop": row.stop} for row in previews]}
     if plan_path.exists() and read_json(plan_path) != plan:
         raise ValueError(f"existing render plan differs from this request: {plan_path}")
     write_json(plan_path, plan)
-    _render_shards(bundle, args.scratch, args.blender, shards)
+    _render_shards(bundle, args.scratch, args.blender, shards, args.preset)
 
 
 def _source_frames(scratch, plan, first, stop):
@@ -174,7 +182,7 @@ def _source_frames(scratch, plan, first, stop):
     selected = []
     owners = {}
     fingerprint_settings = None
-    expected = {"run_id": plan["bundle_id"], "preset": PRESET, "fps": FPS, "device": "OPTIX",
+    expected = {"run_id": plan["bundle_id"], "preset": plan.get("preset", PRESET), "fps": FPS, "device": "OPTIX",
                 "deep_focus": True, "format": "PNG", "linear": False}
     for name in plan["shards"]:
         if not name.startswith("shard-") or Path(name).name != name:
@@ -301,8 +309,11 @@ def _encode_window(destination, sources, first, stop, wav, *, hud=None, cues=(),
         if hud is not None:
             cmd += ["-threads", "2", "-i", str(hud)]
             timing = f"settb=expr=1/{FPS},setpts=N,format=rgba"
+            margin, hud_scale = 24, ""
+            if dimensions == (1920, 1080):
+                margin, hud_scale = 36, ",scale=468:276:flags=lanczos"
             overlay = (f"[0:v]{timing}[base];[1:v]trim=start_frame={first}:end_frame={stop},"
-                       f"{timing}[hud];[base][hud]overlay=x=main_w-overlay_w-24:y=24:"
+                       f"{timing}{hud_scale}[hud];[base][hud]overlay=x=main_w-overlay_w-{margin}:y={margin}:"
                        f"format=rgb:alpha=straight:shortest=1,{COLOR},fps={FPS}[picture]")
             color = ["-filter_complex_threads", "4", "-filter_complex", overlay, "-map", "[picture]"]
         cmd += ["-i", str(wav)]
@@ -456,10 +467,11 @@ def _encode_stage(args, episode, trace, stage, bundle):
     plan = read_json(args.scratch / "render-plan.json")
     count = trace.config.frame_count
     expected = {"state_id": trace.state_id, "bundle_id": bundle.name, "frame_count": count,
-                "fps": FPS, "preset": PRESET}
+                "fps": FPS, "preset": args.preset}
     if any(plan.get(key) != value for key, value in expected.items()):
         raise ValueError("render plan differs from the sealed product mission")
     hud = _hud_artifact(args.hud, trace.state_id, count) if args.hud is not None else None
+    dimensions = PRESETS[args.preset][:2]
     if args.stage == "preview":
         windows = [Preview(**row) for row in plan["previews"]]
         print("Verifying preview source frames", flush=True)
@@ -469,7 +481,8 @@ def _encode_stage(args, episode, trace, stage, bundle):
         for row, images in zip(windows, sources, strict=True):
             print(f"Encoding {row.tag} [{row.first}, {row.stop})", flush=True)
             destination = args.output / "preview" / f"{args.case_id.split('-', 1)[0]}-{row.tag}.mp4"
-            previews[row.tag] = _encode_window(destination, images, row.first, row.stop, wav, hud=args.hud)
+            previews[row.tag] = _encode_window(destination, images, row.first, row.stop, wav,
+                                              hud=args.hud, dimensions=dimensions)
         write_json(args.output / "preview" / "preview-manifest.json", {
             "state_id": trace.state_id, "render_bundle_id": bundle.name, "hud": hud, "previews": previews,
         })
@@ -484,11 +497,13 @@ def _encode_stage(args, episode, trace, stage, bundle):
         "U06-precision-mission": "U06-视觉避障精修-原速.mp4",
         "U07-yard-autonomy": "U07-后院自主割草-原速.mp4",
         "U08-ordered-mowing": "U08-有序覆盖割草-原速.mp4",
+        "U09-280-u08-planner": "U09-家庭庭院割草-完整原速.mp4",
     }.get(args.case_id, FILM_NAME)
     destination = args.output / "film" / product_name
     cues = _chapter_cues(episode, stage, count)
     print(f"Encoding and checking {destination}", flush=True)
-    media = _encode_window(destination, sources, 0, count, wav, hud=args.hud, cues=cues)
+    media = _encode_window(destination, sources, 0, count, wav, hud=args.hud, cues=cues,
+                           dimensions=dimensions)
     for key, suffix in (("subtitles", ".srt"), ("ffprobe", ".ffprobe.json"), ("decode", ".decode.sha256")):
         path = destination.with_suffix(suffix)
         media[key] = {"file": str(path.relative_to(args.output)), "sha256": hash_file(path)}
@@ -497,6 +512,7 @@ def _encode_stage(args, episode, trace, stage, bundle):
                         "episode_manifest_sha256": hash_file(episode / "manifest.json"),
                         "stage_sha256": hash_file(episode / "continuous-course.json"),
                         "source_frames": count, "fps": FPS, "playback_speed": 1.0, "camera_edition": "cinematic",
+                        "preset": args.preset, "vehicle_profile_id": args.presentation_profile,
                         "media": media, "hud": hud, "timeline_wav": timeline, "ledgers": ledgers,
                         "chapters": [{"frame": frame, "time_s": frame / FPS, "title": title}
                                      for frame, title in cues]})
@@ -509,6 +525,8 @@ def main(argv=None):
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--blender", type=Path)
     parser.add_argument("--case-id", default=CASE_ID)
+    parser.add_argument("--preset", choices=(PRESET, "continuous-hd"), default=PRESET)
+    parser.add_argument("--presentation-profile", choices=("u09-presentation-280",))
     parser.add_argument("--stage", choices=("render", "encode", "preview"), required=True)
     parser.add_argument("--gpus", default=DEFAULT_GPUS,
                         help="GPU indices, with repeated indices assigning multiple workers")

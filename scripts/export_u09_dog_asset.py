@@ -1,4 +1,4 @@
-"""Export the U09 dog as a Blender collection and audit its sampled asset poses."""
+"""Export the family dog as a Blender collection and audit its sampled asset poses."""
 
 import argparse
 from hashlib import file_digest
@@ -27,7 +27,22 @@ def _points(obj):
     return array
 
 
-def _pose_measurement(dog, time=None):
+def _skin_reference(dog):
+    points = _points(dog.surface)
+    edges = np.empty((len(dog.surface.data.edges), 2), dtype="i")
+    dog.surface.data.edges.foreach_get("vertices", edges.ravel())
+    length = np.linalg.norm(points[edges[:, 1]] - points[edges[:, 0]], axis=1)
+    x, y, z = points[edges].mean(axis=1).T
+    regions = {
+        "ventral_torso": (np.abs(x) < .18) & (np.abs(y) < .04) & (z > .215) & (z < .326),
+        "shoulder_and_haunch": (np.abs(x) > .095) & (np.abs(x) < .24)
+        & (np.abs(y) > .048) & (z > .247) & (z < .409),
+        "legs_and_paws": z < .220,
+    }
+    return edges, length, {name: mask & (length > .002) for name, mask in regions.items()}
+
+
+def _pose_measurement(dog, reference, time=None):
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     to_root = dog.rig.matrix_world.inverted()
@@ -44,6 +59,19 @@ def _pose_measurement(dog, time=None):
     roots = [curves.data.curves[i].points[0].position for i in range(0, len(curves.data.curves), 13)]
     residuals = np.array([skin.find_nearest(root)[3] for root in roots])
     hair_radius = max(float(item.value) for item in curves.data.attributes["radius"].data)
+    edges, rest_length, regions = reference
+    posed_skin = _points(dog.surface.evaluated_get(depsgraph))
+    posed_length = np.linalg.norm(posed_skin[edges[:, 1]] - posed_skin[edges[:, 0]], axis=1)
+    strain = {}
+    for name, mask in regions.items():
+        ratio = posed_length[mask] / rest_length[mask]
+        p01, p05, p95, p99 = np.quantile(ratio, [.01, .05, .95, .99])
+        strain[name] = {
+            "edge_count": int(mask.sum()),
+            "posed_to_rest_length_p01": float(p01), "posed_to_rest_length_p05": float(p05),
+            "posed_to_rest_length_p95": float(p95), "posed_to_rest_length_p99": float(p99),
+            "edges_with_ratio_below_half_or_above_1_5": int(((ratio < .5) | (ratio > 1.5)).sum()),
+        }
     return {
         "absolute_s": time,
         "bounds_m": [xyz.min(axis=0).tolist(), xyz.max(axis=0).tolist()],
@@ -51,11 +79,12 @@ def _pose_measurement(dog, time=None):
         "sampled_curve_roots": len(roots),
         "groom_root_distance_p95_m": float(np.quantile(residuals, .95)),
         "groom_root_distance_max_m": float(residuals.max()),
+        "skin_edge_length_ratios": strain,
     }
 
 
 def _collection(dog, scene):
-    asset = bpy.data.collections.new("U09 · warm short-haired family dog")
+    asset = bpy.data.collections.new("Warm short-haired family dog")
     scene.collection.children.link(asset)
     for obj in (dog.rig, *dog.rig.children_recursive):
         for group in tuple(obj.users_collection):
@@ -78,17 +107,22 @@ def main():
     bpy.context.preferences.filepaths.save_version = 0
     dog = make_dog(bpy, args.seed)
     _collection(dog, scene)
-    rest = _pose_measurement(dog)
+    reference = _skin_reference(dog)
+    rest = _pose_measurement(dog, reference)
 
     terrain = Terrain(np.zeros((100, 120)), np.array([-6., -5.]), .1,
                       np.ones((100, 120), dtype=bool), (50., 50., 51., 51.))
     actor = ActorAsset("dog", groom_binding_digest=dog.groom_binding_digest)
     motion = bake_actor_motion(actor, review_dog_track(), SupportProvider(terrain), args.seed)
-    action_times = {"stance": 0., "flexed_walk": 2.8, "sniff": 4.15, "head_turn": 5.6, "resume": 8.15}
+    action_times = {
+        "stance": 0., "first_step": 1.15, "loaded_walk": 2.25, "flexed_walk": 2.8,
+        "deceleration": 3.35, "sniff": 4.15, "head_turn": 5.6, "resume": 8.15,
+        "late_walk": 9.15,
+    }
     poses = {}
     for name, time in action_times.items():
         dog.apply(motion.evaluate(time))
-        poses[name] = _pose_measurement(dog, time)
+        poses[name] = _pose_measurement(dog, reference, time)
 
     limits = [rest, *poses.values()]
     if max(row["maximum_horizontal_radius_m"] for row in limits) > .46:
@@ -100,7 +134,7 @@ def main():
     dog.rig.rotation_euler = (0., 0., 0.)
     for bone in dog.rig.pose.bones:
         bone.matrix_basis.identity()
-    for key, _ in dog.correctives.values():
+    for key in (dog.surface.data.shape_keys.key_blocks if dog.surface.data.shape_keys else ()):
         key.value = 0.
     bpy.context.view_layer.update()
     args.output.parent.mkdir(parents=True, exist_ok=True)

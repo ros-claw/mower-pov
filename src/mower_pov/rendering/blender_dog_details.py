@@ -124,7 +124,7 @@ def _paws(bpy, rig):
                    surface_noise=(341., .26, .0007))
     for leg in DOG_LEGS:
         x, y, _ = rig.data.bones[leg.name + ".paw"].head_local
-        for lateral, forward in ((-.015, .034), (-.0056, .043), (.0056, .043), (.015, .034)):
+        for lateral, forward in ((-.014, .028), (-.0056, .035), (.0056, .035), (.014, .028)):
             toe = x + forward
             points, faces = _sweep([
                 (toe - .005, y + lateral, .013, .0023, .0026),

@@ -1,7 +1,7 @@
 """World-locked stance contacts and fixed-length inverse kinematics for the dog proxy."""
 
 from dataclasses import dataclass
-from math import floor, sqrt
+from math import cos, floor, sin, sqrt, tanh
 
 import numpy as np
 
@@ -32,6 +32,21 @@ DOG_LEGS = (
 
 
 @dataclass(frozen=True)
+class WalkLegSpec(LegSpec):
+    shoulder_z: float
+    metatarsal_m: float = 0.
+
+
+# The legacy demonstration retains its original two-segment anatomy.
+DOG_WALK_LEGS = (
+    WalkLegSpec("front_right", .157, -.088, 0., .127, .214, .360),
+    WalkLegSpec("hind_left", -.169, .088, 0., .150, .135, .354, .082),
+    WalkLegSpec("front_left", .157, .088, 0., .127, .214, .360),
+    WalkLegSpec("hind_right", -.169, -.088, 0., .150, .135, .354, .082),
+)
+
+
+@dataclass(frozen=True)
 class LegPose:
     foot_world: tuple[float, float, float]
     planted: bool
@@ -39,6 +54,8 @@ class LegPose:
     knee: tuple[float, float, float]
     ankle: tuple[float, float, float]
     paw_pitch_rad: float | None = None
+    hock: tuple[float, float, float] | None = None
+    paw_yaw_rad: float | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +68,7 @@ class DogPose:
     neck_pitch_rad: float | None = None
     tail_yaw_rad: float | None = None
     ear_pitch_rad: float | None = None
+    gait_phase_rad: float | None = None
 
 
 def _contact_distance(distance, phase, total):
@@ -87,6 +105,30 @@ def solve_knee(hip, ankle, spec):
         pole /= pole_length
     span = (spec.upper ** 2 - spec.lower ** 2 + length ** 2) / (2 * length)
     return hip + span * axis + sqrt(spec.upper ** 2 - span ** 2) * pole
+
+
+def walk_leg_targets(spec: WalkLegSpec, ankle: np.ndarray, paw_pitch_rad=0.):
+    """Translate the scapular or pelvic attachment and articulate the rear hock."""
+    stride = float(ankle[0] - spec.x)
+    # A small translation at the shoulder contributes to extension without
+    # letting the elbow buckle or relying on a whole-body squat.
+    shift = .032 * tanh(stride * .34 / .032)
+    lateral = spec.y * .90 + .15 * (ankle[1] - spec.y)
+    hip = np.array((spec.x + shift, lateral, spec.shoulder_z))
+    hock = None
+    if spec.metatarsal_m:
+        lean = .30 + .83 * stride + .68 * paw_pitch_rad
+        hock = ankle + spec.metatarsal_m * np.array((-sin(lean), 0., cos(lean)))
+    return hip, hock
+
+
+def neutral_dog_leg(spec: WalkLegSpec) -> LegPose:
+    """Neutral fitted rig landmarks shared by the mesh and the replay solver."""
+    ankle = np.array((spec.x, spec.y, SOLE_TO_ANKLE_M))
+    hip, hock = walk_leg_targets(spec, ankle)
+    knee = solve_knee(hip, ankle if hock is None else hock, spec)
+    return LegPose((spec.x, spec.y, 0.), True, tuple(hip), tuple(knee), tuple(ankle),
+                   hock=None if hock is None else tuple(hock))
 
 
 def evaluate_dog(time_s, terrain, track=DOG_TRACK):

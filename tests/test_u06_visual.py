@@ -22,7 +22,7 @@ def test_terrier_curls_toes_after_liftoff_and_reaches_before_touchdown(tmp_path)
         from mower_pov.rendering.blender_dog import make_dog
         from mower_pov.terrain import build_terrain
 
-        dog = make_dog(bpy, 42)
+        dog = make_dog(bpy, 42, legacy=True)
         terrain = build_terrain(load_config('configs/backyard.toml'))
         samples = [evaluate_dog(time, terrain) for time in np.linspace(18., 19., 240)]
         leg = 'front_right'

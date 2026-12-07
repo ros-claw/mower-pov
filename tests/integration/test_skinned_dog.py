@@ -30,7 +30,7 @@ def test_skinned_dog_deforms_one_mesh_and_holds_ground_contacts(tmp_path, config
         track = (DOG_TRACK if config.scenario == 'legacy'
                  else tracks_from_rows(story_tracks(config.scenario))[0])
         terrain = build_terrain(config)
-        dog = make_dog(bpy, 42)
+        dog = make_dog(bpy, 42, legacy=True)
         skin = bmesh.new()
         skin.from_mesh(dog.surface.data)
         assert all(edge.is_manifold for edge in skin.edges)

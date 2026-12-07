@@ -12,6 +12,7 @@ _REQUIRED_BONES = {
     *(f"{limb}_{side}.{joint}" for limb in ("front", "hind") for side in ("left", "right")
       for joint in ("upper", "lower", "paw")),
 }
+_REAR_HOCKS = {"hind_left.hock", "hind_right.hock"}
 _ACTIONS = {"stand", "walk", "decelerate", "stop", "sniff", "turn_head", "resume"}
 _LICENSES = {"GPL-3.0-or-later", "CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0"}
 _ENVELOPE_M = np.array([[-.535, -.159, -.004], [.489, .159, .608]])
@@ -69,7 +70,7 @@ def validate_actor_asset(asset_path: Path, actor_contract: dict) -> AuditResult:
     if actor_contract.get("units") != "m" or actor_contract.get("meters_per_unit") != 1.:
         issues.append("scale: dog coordinates must be authored in meters")
     bones = actor_contract.get("bones")
-    if (not isinstance(bones, dict) or set(bones) != _REQUIRED_BONES
+    if (not isinstance(bones, dict) or set(bones) not in (_REQUIRED_BONES, _REQUIRED_BONES | _REAR_HOCKS)
             or any(not isinstance(name, str) or not name for name in bones.values())
             or len(set(bones.values())) != len(bones)):
         issues.append("skeleton: missing or nonunique semantic bone mapping")
