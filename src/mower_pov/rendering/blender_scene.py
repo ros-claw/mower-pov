@@ -7,7 +7,7 @@ import numpy as np
 
 from ..cache import load_bundle
 from ..terrain import sample_height
-from .blender_camera import apply_vehicle_pose, mount_camera
+from .blender_camera import apply_onboard_camera_pose, apply_vehicle_pose, mount_camera
 from .blender_grass import make_grass, grass_time_s
 from .blender_wind import FoliageReplay
 
@@ -483,6 +483,11 @@ class SceneReplay:
             self.yard_life.apply(time)
         if self.product:
             self.product.apply(time)
+            if self.product.profile is not None:
+                # Presentation uses the wheel-supported body. The numerical toy RGB-D model
+                # retains its separate planar ego pose and fixed optical mount.
+                apply_onboard_camera_pose(self.camera, self.bundle.resolved_config,
+                                          np.asarray(self.chassis.matrix_world))
 
 
 def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) -> SceneReplay:
@@ -565,7 +570,7 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
         camera.data.dof.use_dof = True
         camera.data.dof.focus_distance = .85
         camera.data.dof.aperture_fstop = 9.5
-    grass = make_grass(scene, bundle)
+    grass = make_grass(scene, bundle, actor_motions=getattr(yard_life, "motions", None))
     replay = SceneReplay(bundle, scene, camera, chassis, grass, foliage, yard_life, product)
     replay.apply(0)
     return replay

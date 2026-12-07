@@ -6,6 +6,7 @@ import numpy as np
 
 from ..actors.behavior import actor_pose, story_track
 from ..actors.gait import DOG_LEGS, STRIDE_M, evaluate_dog
+from ..final_closeout.actor_contact import HEDGEHOG_FEET, HEDGEHOG_SOLE_M
 from ..obstacles import play_rails, toy_center, trampoline_uprights
 from ..terrain import sample_height
 from .blender_dog import SkinnedDog, make_dog
@@ -63,7 +64,7 @@ def _ring_curve(bpy, name, paths, radius, mat, parent=None, closed=False):
     return obj
 
 
-def _quills(bpy, parent, seed, palette):
+def _quills(bpy, parent, seed, palette, fitted=False):
     from .blender_scene import mesh_object
 
     rng = np.random.default_rng([seed, 713])
@@ -72,7 +73,15 @@ def _quills(bpy, parent, seed, palette):
     yaw = rng.uniform(0, np.pi * 2, n)
     r = np.sqrt(1. - z * z)
     unit = np.column_stack((r * np.cos(yaw), r * np.sin(yaw), z))
-    unit = unit[unit[:, 0] < .59 + .23 * unit[:, 2]]
+    edge = .59 + .23 * unit[:, 2] - unit[:, 0]
+    if fitted:
+        density = np.clip((edge + .038) / .21, 0., 1.)
+        keep = rng.random(n) < density
+        fringe = density[keep]
+    else:
+        keep = edge > 0.
+        fringe = 1.
+    unit = unit[keep]
     n = len(unit)
     center = np.array([-.033, 0., .097])
     radii = np.array([.142, .091, .087])
@@ -85,13 +94,17 @@ def _quills(bpy, parent, seed, palette):
     across /= np.linalg.norm(across, axis=1, keepdims=True)
     tangent = np.cross(across, direction)
     widths = rng.uniform(.00055, .00120, n)
-    lengths = rng.uniform(.015, .0305, n)
+    lengths = rng.uniform(.015, .0305, n) * (.40 + .60 * fringe)
     positions = [0., .42, .68, .86, 1.]
     radii = [1., .92, .72, .44, .04]
     ring_phi = np.linspace(0, np.pi * 2, 3, endpoint=False)
     section = np.cos(ring_phi)[None, :, None] * across[:, None, :] + (
         np.sin(ring_phi)[None, :, None] * tangent[:, None, :])
-    stem = base[:, None, :] + lengths[:, None, None] * np.asarray(positions)[None, :, None] * direction[:, None, :]
+    ratio = np.asarray(positions)[None, :, None]
+    stem = base[:, None, :] + lengths[:, None, None] * ratio * direction[:, None, :]
+    if fitted:
+        curve = rng.uniform(.001, .0048, (n, 1, 1))
+        stem += curve * ratio ** 2 * np.array([[[-.85, 0., -.53]]])
     vertices = stem[:, :, None, :] + widths[:, None, None, None] * np.asarray(radii)[None, :, None, None] * section[:, None, :, :]
     faces, indices = [], []
     warm = rng.random(n) > .41
@@ -113,29 +126,99 @@ def _quills(bpy, parent, seed, palette):
     obj.data.polygons.foreach_set("material_index", np.concatenate(indices).astype("i"))
 
 
-def _hedgehog(bpy, seed):
+def _shoulder_fur(bpy, parent, seed, fur):
+    """Taper the low quill fringe into short, splayed shoulder hair."""
+    from .blender_scene import mesh_object
+
+    rng = np.random.default_rng([seed, 931])
+    n = 6800
+    tilt = rng.uniform(-1., 1., n)
+    forward = rng.uniform(.29, .91, n)
+    other = np.sqrt(1. - forward ** 2)
+    local = np.column_stack((forward, other * np.cos(tilt * 2.7), other * np.sin(tilt * 2.7)))
+    local = local[local[:, 2] > -.58]
+    n = len(local)
+    center = np.array([-.033, 0., .097])
+    radii = np.array([.142, .091, .087])
+    root = center + local * radii
+    direction = local + [-.59, 0., .06] + rng.normal(0., .19, (n, 3))
+    direction /= np.linalg.norm(direction, axis=1, keepdims=True)
+    side = np.cross(direction, [0., 0., 1.]) * rng.uniform(.00017, .00031, (n, 1))
+    lengths = rng.uniform(.0046, .0125, (n, 1)) * (1.1 - .48 * local[:, :1])
+    tip = root + lengths * direction
+    mesh = mesh_object(bpy, "Short tapered fur beneath the outer quill line",
+                       np.stack((root - side, root + side, tip), axis=1).reshape(-1, 3).tolist(),
+                       np.arange(n * 3).reshape(-1, 3).tolist(), fur)
+    mesh.parent = parent
+
+
+def _graded_shoulder(bpy, mesh, mat):
+    ramp = mat.copy()
+    ramp.name = "Short hedgehog underfur, graded from flank to throat"
+    mesh.data.materials[0] = ramp
+    tree = ramp.node_tree
+    shader = tree.nodes["Principled BSDF"]
+    base = shader.inputs["Base Color"]
+    pigment = tree.nodes.new("ShaderNodeMixRGB")
+    pigment.blend_type = "MULTIPLY"
+    pigment.inputs[0].default_value = 1.
+    tree.links.new(base.links[0].from_socket, pigment.inputs[1])
+    attribute = tree.nodes.new("ShaderNodeVertexColor")
+    attribute.layer_name = "Shelter fur"
+    tree.links.new(attribute.outputs["Color"], pigment.inputs[2])
+    tree.links.new(pigment.outputs[0], base)
+    points = np.asarray([tuple(vertex.co) for vertex in mesh.data.vertices])
+    mix = np.clip((points[:, 0] + .052) / .182, 0., 1.)
+    mix = mix * mix * (3. - 2. * mix)
+    rgb = np.array([.53, .58, .63]) + mix[:, None] * np.array([.47, .42, .37])
+    color = mesh.data.color_attributes.new(name="Shelter fur", type="FLOAT_COLOR", domain="POINT")
+    color.data.foreach_set("color", np.column_stack((rgb, np.ones(len(rgb)))).ravel())
+
+
+def _hedgehog(bpy, seed, *, fitted=False):
     from .blender_scene import material
 
     body = _empty(bpy, "European hedgehog")
+    torso = _empty(bpy, "Hedgehog breathing rib cage", body) if fitted else body
     fur = material(bpy, "Hedgehog salt-and-pepper fur", (.167, .105, .064), .88,
                    surface_noise=(215, .25, .005), grain=(.7, 1.7, 1.8))
     face = material(bpy, "Fawn face and throat", (.281, .190, .114), .86,
                     surface_noise=(184, .36, .007), grain=(.55, 1.4, 1.6))
     ear_mat = material(bpy, "Hedgehog ear cartilage", (.126, .073, .050), .72)
     skin = material(bpy, "Hedgehog nose and toes", (.031, .019, .016), .42)
-    eye = material(bpy, "Reflective black hedgehog eyes", (.011, .008, .006), .17)
-    _sphere(bpy, "Arched back", body, (-.033, 0., .097), (.142, .091, .087), fur, 40)
-    _sphere(bpy, "Soft belly", body, (-.011, 0., .064), (.128, .074, .059), face, 32)
+    eye = material(bpy, "Dark inset hedgehog eyes", (.011, .008, .006), .30 if fitted else .17)
+    _sphere(bpy, "Arched back", torso, (-.033, 0., .097), (.142, .091, .087), fur, 40)
+    if fitted:
+        # The short-haired shoulder joins the low chest and the edge of the spine field.
+        throat = _loft(bpy, "Continuous belly and short fur shoulder", torso, [
+            (-.150, .068, .007, .009), (-.109, .064, .054, .036),
+            (-.040, .068, .076, .052), (.025, .069, .073, .060),
+            (.080, .073, .062, .051), (.113, .076, .043, .038),
+            (.140, .078, .017, .022),
+        ], face)
+        _graded_shoulder(bpy, throat, face)
+        _fur_fibers(bpy, throat, torso, seed + 9, fur, 5850, muzzle=False)
+        _shoulder_fur(bpy, torso, seed, fur)
+    else:
+        _sphere(bpy, "Soft belly", body, (-.011, 0., .064), (.128, .074, .059), face, 32)
     head = _empty(bpy, "Hedgehog sniff pivot", body, (.092, 0., .085))
     muzzle = _loft(bpy, "Tapered hedgehog face", head, [
-        (-.050, .008, .008, .009), (-.035, .010, .042, .040), (-.002, .013, .054, .046),
+        (-.058, .008, .019 if fitted else .008, .015 if fitted else .009),
+        (-.035, .010, .046 if fitted else .042, .041),
+        (-.002, .013, .054, .046),
         (.031, .010, .049, .036), (.056, .003, .035, .029), (.087, -.008, .024, .020),
         (.110, -.014, .016, .015), (.118, -.016, .006, .006),
     ], face)
     _fur_fibers(bpy, muzzle, head, seed, face, 8650)
     _sphere(bpy, "Wet nose", head, (.112, 0., -.017), (.015, .023, .016), skin)
     for sign in (-1, 1):
-        _sphere(bpy, "Alert eye", head, (.045, sign * .041, .026), (.009, .008, .009), eye)
+        if fitted:
+            _sphere(bpy, "Short fur around the eyelid", head, (.047, sign * .034, .023),
+                    (.009, .004, .0078), fur)
+            _sphere(bpy, "Inset hedgehog eye", head, (.047, sign * .036, .024),
+                    (.0058, .0047, .0059), eye, segments=18)
+        else:
+            _sphere(bpy, "Alert eye", head, (.045, sign * .041, .026), (.009, .008, .009), eye)
         ear = _sphere(bpy, "Small rounded ear", head, (-.018, sign * .044, .046),
                       (.019, .009, .023), ear_mat)
         ear.rotation_euler[0] = -.26 * sign
@@ -149,11 +232,61 @@ def _hedgehog(bpy, seed):
     palette = [material(bpy, f"Keratin spine band {i}", color, .58, translucency=.08)
                for i, color in enumerate(((.070, .043, .027), (.167, .101, .056),
                                            (.46, .320, .164), (.71, .530, .293)))]
-    _quills(bpy, body, seed, palette)
+    _quills(bpy, torso, seed, palette, fitted=fitted)
+    if fitted:
+        pad_fur = material(bpy, "Dusty charcoal short paw fur", (.065, .055, .049), .84,
+                           surface_noise=(212, .31, .0034))
+        nail = material(bpy, "Subtle hedgehog claw keratin", (.101, .082, .063), .62)
+        paws, shanks = {}, {}
+        for name, (x, y) in HEDGEHOG_FEET.items():
+            paw = _sphere(bpy, f"Hedgehog plush paw {name}", body, (x, y, HEDGEHOG_SOLE_M),
+                          (.0195, .013, HEDGEHOG_SOLE_M), pad_fur)
+            shanks[name] = _sphere(bpy, f"Hedgehog short fur ankle {name}", body, (x, y, .032),
+                                   (.012, .0105, .023), pad_fur, segments=16)
+            for side, length in ((-.52, .23), (0., .31), (.52, .24)):
+                _sphere(bpy, f"Hedgehog toe {name}", paw, (.62, side, -.10),
+                        (.42, .34, .39), pad_fur, segments=12)
+                _sphere(bpy, f"Hedgehog claw {name}", paw, (.96, side, -.12),
+                        (length, .115, .105), nail, segments=10)
+            paws[name] = paw
+        return HedgehogRig(body, torso, head, paws, shanks)
     feet = [_sphere(bpy, "Small hedgehog paw", body, (x, y, .018),
                     (.029, .019, .017), skin)
             for x, y in ((.065, -.054), (-.094, .054), (.065, .054), (-.094, -.054))]
     return body, head, feet
+
+
+@dataclass
+class HedgehogRig:
+    body: object
+    torso: object
+    head: object
+    paws: dict
+    shanks: dict
+
+    def apply(self, pose):
+        from mathutils import Vector
+
+        self.body.location = (*pose.root.xy, pose.body_z)
+        self.body.rotation_euler[2] = pose.root.heading
+        self.head.rotation_euler = (0., pose.head_pitch_rad, pose.head_yaw_rad)
+        self.torso.scale = (1., 1. + pose.breath, 1. + pose.breath)
+        for name, paw in self.paws.items():
+            paw.location = pose.legs[name].local_center
+            x, y = HEDGEHOG_FEET[name]
+            shoulder = Vector((x, .80 * y, .050))
+            end = paw.location + Vector((-.004, 0., .005))
+            shank = self.shanks[name]
+            shank.location = (shoulder + end) * .5
+            shank.rotation_mode = "QUATERNION"
+            shank.rotation_quaternion = (shoulder - end).to_track_quat("Z", "Y")
+            shank.scale.z = max(.009, (shoulder - end).length * .68)
+
+    def paw_anchors(self):
+        from mathutils import Vector
+
+        return {name: tuple(paw.matrix_world @ Vector((0., 0., -1.)))
+                for name, paw in self.paws.items()}
 
 
 def _limb(bpy, name, parent, mat, r0, r1):
@@ -220,15 +353,15 @@ def _loft(bpy, name, parent, sections, mat, coat_colors=None):
 
 
 
-def _fur_fibers(bpy, surface, parent, seed, mat, count):
-    """Scatter tapered fibers on the modeled face while leaving the nose bare."""
+def _fur_fibers(bpy, surface, parent, seed, mat, count, *, muzzle=True):
+    """Bind tapered fibers to the static shoulder or articulated face surface."""
     from .blender_scene import mesh_object
 
     rng = np.random.default_rng([seed, 714])
     surface.data.calc_loop_triangles()
     triangles = np.asarray([tuple(t.vertices) for t in surface.data.loop_triangles])
     points = np.asarray([tuple(v.co) for v in surface.data.vertices])[triangles]
-    points = points[points[:, :, 0].mean(axis=1) < .112]
+    points = points[points[:, :, 0].mean(axis=1) < .112] if muzzle else points
     cross = np.cross(points[:, 1] - points[:, 0], points[:, 2] - points[:, 0])
     area = np.linalg.norm(cross, axis=1)
     ids = rng.choice(len(points), count, p=area / area.sum())
@@ -457,6 +590,6 @@ def make_backyard_life(bpy, bundle, *, debug_dog=None):
                        leaf, .32)
     if debug_dog is None:
         debug_dog = bundle.story is None
-    dog = _dog(bpy) if debug_dog else make_dog(bpy, seed)
+    dog = _dog(bpy) if debug_dog else make_dog(bpy, seed, legacy=True)
     return BackyardLife(bundle, _hedgehog(bpy, seed), dog,
                         _play_area(bpy, bundle.terrain, bundle.resolved_config.scenario)), shelter

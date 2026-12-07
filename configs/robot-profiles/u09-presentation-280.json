@@ -1,0 +1,92 @@
+{
+  "id": "u09-presentation-280",
+  "length_m": 0.5,
+  "width_m": 0.42,
+  "track_m": 0.32,
+  "blade_xy_m": [
+    0.0,
+    0.0
+  ],
+  "blade_radius_m": 0.14,
+  "blade_z_m": [
+    0.0435,
+    0.0465
+  ],
+  "guard_radius_m": 0.144,
+  "guard_z_m": [
+    0.053,
+    0.062
+  ],
+  "wheels": [
+    {
+      "id": "left",
+      "center_m": [
+        0.0,
+        0.16,
+        0.086
+      ],
+      "radius_m": 0.086,
+      "half_width_m": 0.0135,
+      "hub_outboard_m": 0.019,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "right",
+      "center_m": [
+        0.0,
+        -0.16,
+        0.086
+      ],
+      "radius_m": 0.086,
+      "half_width_m": 0.0135,
+      "hub_outboard_m": 0.019,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "rear-caster",
+      "center_m": [
+        -0.226,
+        0.0,
+        0.019
+      ],
+      "radius_m": 0.019,
+      "half_width_m": 0.008,
+      "hub_outboard_m": 0.0,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "contact_x_m": 0.192,
+  "station_contact_x_m": 0.192,
+  "contact_bottom_m": 0.021,
+  "contact_half_spacing_m": 0.036,
+  "dock_protocol": "forward-in/reverse-out",
+  "status": "geometry_verified",
+  "numeric_change": "separately authored and replayed r=.140 profile"
+}

@@ -6,8 +6,8 @@
     "authorized_numeric_baseline": "python -m mower_pov cases run scenarios/suites/ordered-mowing-v5.json --policy challenge-v2 --out RUN",
     "full_regression": "python -m pytest -q",
     "review_prepare": "python scripts/u09_review.py prepare --run RUN --output DELIVERY",
-    "review_render": "blender -b --python-exit-code 1 --python scripts/blender_u09_review.py -- --kind KIND --first FIRST --stop STOP --gpu GPU --output FRAMES",
-    "review_encode": "python scripts/u09_review.py encode KIND --frames FRAMES --output PREVIEWS"
+    "review_render": "blender -b --python-exit-code 1 --python scripts/blender_u09_review.py -- --kind KIND --first FIRST --stop STOP --gpu GPU --output FRAMES --review-plan PLAN",
+    "review_encode": "python scripts/u09_review.py encode KIND --frames FRAMES --output PREVIEWS --review-plan PLAN"
   },
   "original_implementation": {
     "robot_geometry_dock": ["src/mower_pov/rendering/blender_product.py", "src/mower_pov/cases/product_dock.py"],

@@ -1,0 +1,113 @@
+{
+  "id": "u08-research-408",
+  "length_m": 0.5,
+  "width_m": 0.42,
+  "track_m": 0.32,
+  "blade_xy_m": [
+    0.0,
+    0.0
+  ],
+  "blade_radius_m": 0.204,
+  "blade_z_m": [
+    0.0285,
+    0.0315
+  ],
+  "guard_radius_m": 0.209,
+  "guard_z_m": [
+    0.038,
+    0.047
+  ],
+  "wheels": [
+    {
+      "id": "left",
+      "center_m": [
+        0.0,
+        0.16,
+        0.085
+      ],
+      "radius_m": 0.08773078137119263,
+      "half_width_m": 0.042,
+      "hub_outboard_m": 0.046,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "right",
+      "center_m": [
+        0.0,
+        -0.16,
+        0.085
+      ],
+      "radius_m": 0.08773078137119263,
+      "half_width_m": 0.042,
+      "hub_outboard_m": 0.046,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "rear-caster",
+      "center_m": [
+        -0.173,
+        0.0,
+        0.03
+      ],
+      "radius_m": 0.03,
+      "half_width_m": 0.018,
+      "hub_outboard_m": 0.0,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "front-roller",
+      "center_m": [
+        0.164,
+        0.0,
+        0.033
+      ],
+      "radius_m": 0.033,
+      "half_width_m": 0.022,
+      "hub_outboard_m": 0.0,
+      "axis": [
+        0.0,
+        1.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  ],
+  "contact_x_m": -0.178,
+  "station_contact_x_m": -0.178,
+  "contact_bottom_m": 0.0205,
+  "contact_half_spacing_m": 0.036,
+  "dock_protocol": "forward-in/reverse-out",
+  "status": "research_geometry_only",
+  "numeric_change": "historical U08 r=.204 profile"
+}

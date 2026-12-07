@@ -1,10 +1,19 @@
 """Original mower body and forward-entry charging station for the product episode."""
 
 from dataclasses import dataclass
-from math import cos, sin, tau
+from math import asin, cos, sin, tau
 
 import numpy as np
 
+from ..final_closeout.geometry_audit import resolved_profile
+from ..final_closeout.surface_contact import (
+    DOCK_PLATFORM_Z_M,
+    PlanarSurface,
+    TerrainSurface,
+    dock_support_surfaces,
+    solve_support,
+)
+from ..final_closeout.wheel_replay import caster_commands, sample_wheel_angles, wheel_angles
 from ..terrain import sample_height
 from .blender_scene import box, material, mesh_object, tube
 
@@ -58,27 +67,73 @@ def enclosure_rings(mower):
     )
 
 
-def _loft(bpy, name, rings, finish, parent):
+def _loft(bpy, name, rings, finish, parent, *, triangulated_caps=False):
     rings = tuple(rings)
     count = len(rings[0])
     layers = len(rings)
-    faces = [tuple(reversed(range(count)))]
-    faces.extend(
-        (
-            row * count + i,
-            row * count + (i + 1) % count,
-            (row + 1) * count + (i + 1) % count,
-            (row + 1) * count + i,
-        )
-        for row in range(layers - 1)
-        for i in range(count)
-    )
-    faces.append(tuple(range((layers - 1) * count, layers * count)))
-    obj = mesh_object(bpy, name, np.concatenate(rings).tolist(), faces, finish)
+    vertices = np.concatenate(rings)
+    faces = [
+        (row * count + i, row * count + (i + 1) % count,
+         (row + 1) * count + (i + 1) % count, (row + 1) * count + i)
+        for row in range(layers - 1) for i in range(count)
+    ]
+    if triangulated_caps:
+        # The wheel-arch tool needs closed caps, even on the arched non-planar rings.
+        root, crown = len(vertices), len(vertices) + 1
+        vertices = np.vstack((vertices, rings[0].mean(axis=0), rings[-1].mean(axis=0)))
+        offset = (layers - 1) * count
+        faces.extend((root, (i + 1) % count, i) for i in range(count))
+        faces.extend((crown, offset + i, offset + (i + 1) % count) for i in range(count))
+    else:
+        faces.insert(0, tuple(reversed(range(count))))
+        faces.append(tuple(range((layers - 1) * count, layers * count)))
+    obj = mesh_object(bpy, name, vertices.tolist(), faces, finish)
     obj.parent = parent
     for poly in obj.data.polygons:
         poly.use_smooth = len(poly.vertices) == 4
     return obj
+
+
+def _lower_housing(bpy, chassis, authored_rings, profile, graphite, soft):
+    """Build the drive recesses and open cutter pocket into the housing mesh."""
+    rings = np.stack(authored_rings)
+    rings[:, :, 0] *= .966
+    drive = profile.wheels[0]
+    inner_tire = drive.center_m[1] - drive.half_width_m
+    shoulder = np.clip((abs(rings[:, :, 0]) - .100) / .035, 0., 1.)
+    waist = inner_tire - .0009
+    side_limit = waist + (.207 - waist) * shoulder ** 2 * (3. - 2. * shoulder)
+    aperture = profile.guard_radius_m + .00095
+    bottom = rings[0, :, :2]
+    bottom *= np.maximum(1., (aperture + .00045) / np.linalg.norm(bottom, axis=1))[:, None]
+    rings[:, :, 1] = np.clip(rings[:, :, 1], -side_limit, side_limit)
+    opening = rings[0].copy()
+    opening[:, :2] *= (aperture / np.linalg.norm(opening[:, :2], axis=1))[:, None]
+    roof_height = max(rings[0, :, 2].max(), profile.guard_z_m[1]) + .004
+    roof = opening.copy()
+    roof[:, 2] = roof_height
+    layers, count, _ = rings.shape
+    top = (layers - 1) * count
+    opening_start = layers * count
+    roof_start = opening_start + count
+    crown = roof_start + count
+    vertices = np.vstack((rings.reshape(-1, 3), opening, roof, rings[-1].mean(axis=0), (0., 0., roof_height)))
+    faces = [(row * count + i, row * count + (i + 1) % count,
+              (row + 1) * count + (i + 1) % count, (row + 1) * count + i)
+             for row in range(layers - 1) for i in range(count)]
+    for i in range(count):
+        j = (i + 1) % count
+        faces.extend(((crown, top + i, top + j),
+                      (i, opening_start + i, opening_start + j, j),
+                      (opening_start + i, roof_start + i, roof_start + j, opening_start + j),
+                      (crown + 1, roof_start + j, roof_start + i)))
+    obj = mesh_object(bpy, "Solid lower drive and impact housing", vertices.tolist(), faces, graphite)
+    obj.parent = chassis
+    obj.data.materials.append(soft)
+    for face in obj.data.polygons:
+        face.use_smooth = face.index < (layers - 1) * count
+        if count <= face.index < 2 * count:
+            face.material_index = 1
 
 
 def _weathering(mat):
@@ -122,11 +177,12 @@ def _light(bpy, name, rgb):
     return mat, bsdf.inputs["Emission Strength"]
 
 
-def _profile_tire(bpy, name, tire, parent):
+def _profile_tire(bpy, name, tire, parent, profile=None):
     count = 80
     theta = np.arange(count) * tau / count
     radius = _WHEEL_RADIUS_M
-    profile = [
+    if profile is None:
+        profile = (
         (-0.042, 0.057),
         (-0.042, 0.073),
         (-0.038, 0.081),
@@ -135,7 +191,7 @@ def _profile_tire(bpy, name, tire, parent):
         (0.038, 0.081),
         (0.042, 0.073),
         (0.042, 0.057),
-    ]
+        )
     vertices = [(float(r * cos(a)), width, float(r * sin(a))) for width, r in profile for a in theta]
     faces = [
         (i * count + j, i * count + (j + 1) % count, (i + 1) * count + (j + 1) % count, (i + 1) * count + j)
@@ -240,17 +296,130 @@ def _wheel(bpy, chassis, sign, track, finishes):
     return wheel
 
 
+def _rolling_axis(bpy, name, parent, center):
+    axle = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(axle)
+    axle.parent = parent
+    axle.location = center
+    return axle
+
+
+def _presentation_wheel(bpy, chassis, volume, finishes):
+    rubber, tread, alloy, black, accent = finishes
+    sign = np.sign(volume.center_m[1])
+    axle = _rolling_axis(bpy, f"{volume.id.title()} drive axle +Y", chassis, volume.center_m)
+    radius, width = volume.radius_m, volume.half_width_m
+    land = width * .48
+    sections = (
+        (-width, radius * .61), (-width, radius - .012),
+        (-width * .83, radius - .0055), (-land, radius),
+        (land, radius), (width * .83, radius - .0055),
+        (width, radius - .012), (width, radius * .61),
+    )
+    _profile_tire(bpy, f"{volume.id.title()} narrow molded sidewall", rubber, axle, sections)
+    # Thin radial land blocks carry the wheel at the declared rolling radius.
+    vertices, faces = [], []
+    block_faces = ((0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
+                   (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3))
+    for i in range(36):
+        angle = i * tau / 36
+        for side in (-1., 1.):
+            start = len(vertices)
+            for sink in (.004, 0.):
+                for phase in (-.061, .061):
+                    for y in (land * .42, width * .94):
+                        shoulder = .0037 * max(0., y - land) / (width * .94 - land)
+                        r = radius - shoulder - sink
+                        a = angle + phase + side * (.023 + 2.5 * (y - land))
+                        vertices.append((r * cos(a), side * y, r * sin(a)))
+            faces.extend(tuple(start + j for j in face) for face in block_faces)
+    blocks = mesh_object(bpy, f"{volume.id.title()} radial traction lands", vertices, faces, tread)
+    blocks.parent = axle
+    tube(bpy, "Sealed traction motor dish", (0., -width + .002, 0.), (0., width - .002, 0.),
+         .052, .052, black, 64, axle)
+    tube(bpy, "Hub seal ring", (0., sign * .011, 0.), (0., sign * .0145, 0.),
+         .047, .047, accent, 56, axle)
+    tube(bpy, "Alloy hub cap", (0., sign * .0145, 0.), (0., sign * .0175, 0.),
+         .041, .040, alloy, 56, axle)
+    tube(bpy, "Bearing end cap", (0., sign * .0175, 0.), (0., sign * volume.hub_outboard_m, 0.),
+         .015, .015, black, 36, axle)
+    for index in range(5):
+        theta = index * tau / 5
+        x, z = .031 * cos(theta), .031 * sin(theta)
+        tube(bpy, "Hub mounting screw", (x, sign * .0173, z), (x, sign * .0188, z),
+             .0026, .0026, black, 16, axle)
+    witness = box(bpy, "Molded hub index", (.027, sign * .0182, .018),
+                  (.011, .0010, .0034), accent, .0006, axle)
+    witness.rotation_euler.y = -.58
+    return axle
+
+
+def _presentation_caster(bpy, chassis, volume, rubber, alloy, black):
+    x, y, z = volume.center_m
+    swivel = _rolling_axis(bpy, "Rear caster swivel about +Z", chassis, (x, y, z))
+    axle = _rolling_axis(bpy, "Rear caster axle +Y", swivel, (0., 0., 0.))
+    radius, width = volume.radius_m, volume.half_width_m
+    tube(bpy, "Rear support swivel spindle", (0., 0., .013), (0., 0., .040),
+         .008, .008, alloy, 24, swivel)
+    for side in (-1., 1.):
+        box(bpy, "Small caster fork cheek", (0., side * .010, .009), (.024, .003, .026),
+            black, .0015, swivel)
+    _profile_tire(bpy, "Profiled caster tire", rubber, axle, (
+        (-width, radius - .004), (-width, radius - .002),
+        (-.48 * width, radius), (.48 * width, radius),
+        (width, radius - .002), (width, radius - .004),
+    ))
+    tube(bpy, "Caster bearing", (0., -width, 0.), (0., width, 0.),
+         .011, .011, alloy, 32, axle)
+    return axle
+
+
+def _machine_wheel_arches(bpy, parts, volume):
+    """Machine the casing with the same local envelope used by the new drive wheel."""
+    x, y, z = volume.center_m
+    sign = np.sign(y)
+    inside = abs(y) - volume.half_width_m - .0015
+    outside = .232
+    bpy.ops.mesh.primitive_cylinder_add(vertices=80, radius=volume.radius_m + .002,
+                                       depth=outside - inside,
+                                       location=(x, sign * (inside + outside) * .5, z),
+                                       rotation=(tau / 4, 0., 0.))
+    tool = bpy.context.object
+    for part in parts:
+        bpy.context.view_layer.objects.active = part
+        cut = part.modifiers.new("Wheel arch clearance", "BOOLEAN")
+        cut.operation = "DIFFERENCE"
+        cut.object = tool
+        bpy.ops.object.modifier_apply(modifier=cut.name)
+    bpy.data.objects.remove(tool, do_unlink=True)
+
+
+def _wheel_arch_lining(bpy, chassis, volume, finish):
+    x, y, z = volume.center_m
+    sign = np.sign(y)
+    theta = np.linspace(.04, np.pi - .04, 54)
+    radius = volume.radius_m + .0024
+    width = (abs(y) - volume.half_width_m - .0014, abs(y) + volume.half_width_m + .0038)
+    vertices = [(x + radius * cos(a), sign * v, z + radius * sin(a)) for v in width for a in theta]
+    count = len(theta)
+    faces = [(i, i + 1, count + i + 1, count + i) for i in range(count - 1)]
+    lining = mesh_object(bpy, "Recessed wheelhouse liner", vertices, faces, finish)
+    lining.parent = chassis
+    for face in lining.data.polygons:
+        face.use_smooth = True
+
+
 def wheel_distance(trajectory):
     """Signed axle travel, from the same samples that drive sound and pose."""
-    dt = np.diff(trajectory.time_s)[:, None]
-    rates = np.asarray(trajectory.wheel_speeds)
-    return np.vstack((np.zeros((1, 2)), np.cumsum((rates[:-1] + rates[1:]) * 0.5 * dt, axis=0)))
+    return wheel_angles(trajectory.time_s, trajectory.wheel_speeds, np.ones(2), np.zeros(2))
 
 
 @dataclass
 class ProductReplay:
     times: np.ndarray
-    distances: np.ndarray
+    rates: np.ndarray
+    wheel_radii: np.ndarray
+    angles: np.ndarray
     wheels: tuple
     disc: object
     rotor_travel: np.ndarray
@@ -258,17 +427,36 @@ class ProductReplay:
     dock_light: object
     undock_s: float
     charging_start_s: float
+    chassis: object = None
+    trajectory: object = None
+    profile: object = None
+    surfaces: tuple = ()
+    caster_yaw: np.ndarray | None = None
+
+    def support_at(self, time):
+        if self.caster_yaw is None:
+            return None
+        x, y = (np.interp(time, self.times, pos) for pos in self.trajectory.position_m[:, :2].T)
+        yaw = np.interp(time, self.times, self.trajectory.unwrapped_yaw)
+        return solve_support(self.profile, (x, y, yaw), self.surfaces,
+                             caster_yaw=np.interp(time, self.times, self.caster_yaw))
 
     def apply(self, time):
-        for index, wheel in enumerate(self.wheels):
-            wheel.rotation_euler.y = np.interp(time, self.times, self.distances[:, index]) / _WHEEL_RADIUS_M
+        angles = sample_wheel_angles(time, self.times, self.rates, self.wheel_radii, self.angles)
+        for wheel, angle in zip(self.wheels, angles, strict=True):
+            wheel.rotation_euler.y = angle
+        if self.caster_yaw is not None:
+            from mathutils import Matrix
+
+            self.wheels[2].parent.rotation_euler.z = np.interp(time, self.times, self.caster_yaw)
+            self.chassis.matrix_world = Matrix(self.support_at(time).body_matrix.tolist())
         self.disc.rotation_euler.z = np.interp(time, self.times, self.rotor_travel)
         charging = time < self.undock_s or time >= self.charging_start_s
         self.mower_light.default_value = 0.55 if charging else 0.30
         self.dock_light.default_value = 1.5 + 0.22 * sin(tau * 0.65 * time) if charging else 0.23
 
 
-def make_product_body(bpy, scene, mower):
+def make_product_body(bpy, scene, mower, *, profile=None):
     chassis = bpy.data.objects.new("Product body aligned to sealed pose", None)
     scene.collection.objects.link(chassis)
     graphite = material(
@@ -295,9 +483,22 @@ def make_product_body(bpy, scene, mower):
     )
     copper = material(bpy, "Flush satin copper contact", (0.46, 0.235, 0.085), 0.32, 0.72)
     running, running_signal = _light(bpy, "Low front indicator", (0.29, 0.73, 0.43))
+    shell_root = chassis
+    if profile is not None:
+        shell_root = _rolling_axis(bpy, "Tipping allowance for nonstructural outer housing", chassis, (0., 0., 0.))
+        shell_root.scale.x = .966
     lower, upper = enclosure_rings(mower)
-    _loft(bpy, "Elastomer-edged floating impact skirt", lower, graphite, chassis)
-    _loft(bpy, "Sculpted pearl-grey maintenance cover", upper, ivory, chassis)
+    if profile is None:
+        _loft(bpy, "Elastomer-edged floating impact skirt", lower, graphite, shell_root)
+        _loft(bpy, "Sculpted pearl-grey maintenance cover", upper, ivory, shell_root)
+    else:
+        _lower_housing(bpy, chassis, lower, profile, graphite, soft)
+        cover = _loft(bpy, "Sculpted pearl-grey maintenance cover", upper, ivory, shell_root,
+                      triangulated_caps=True)
+        bpy.context.view_layer.update()
+        for volume in profile.wheels[:2]:
+            _machine_wheel_arches(bpy, (cover,), volume)
+            _wheel_arch_lining(bpy, chassis, volume, soft)
 
     # Nose and optics stay below the body-mounted point of view.
     box(
@@ -307,12 +508,12 @@ def make_product_body(bpy, scene, mower):
         (0.036, 0.190, 0.050),
         soft,
         0.015,
-        chassis,
+        shell_root,
     )
-    box(bpy, "Smoked camera window", (0.235, 0.0, 0.146), (0.009, 0.150, 0.027), optical, 0.010, chassis)
+    box(bpy, "Smoked camera window", (0.235, 0.0, 0.146), (0.009, 0.150, 0.027), optical, 0.010, shell_root)
     for y in (-0.052, 0.0, 0.052):
         r = 0.014 if y == 0 else 0.009
-        tube(bpy, "Front sensor aperture", (0.237, y, 0.146), (0.243, y, 0.146), r, r, soft, 28, chassis)
+        tube(bpy, "Front sensor aperture", (0.237, y, 0.146), (0.243, y, 0.146), r, r, soft, 28, shell_root)
         tube(
             bpy,
             "Recessed glass element",
@@ -322,7 +523,7 @@ def make_product_body(bpy, scene, mower):
             r * 0.67,
             iris,
             28,
-            chassis,
+            shell_root,
         )
     for side in (-1, 1):
         lens = box(
@@ -332,7 +533,7 @@ def make_product_body(bpy, scene, mower):
             (0.037, 0.025, 0.008),
             running,
             0.004,
-            chassis,
+            shell_root,
         )
         lens.rotation_euler.z = -side * 0.39
 
@@ -344,7 +545,7 @@ def make_product_body(bpy, scene, mower):
         (0.223, 0.139, 0.021),
         soft,
         0.015,
-        chassis,
+        shell_root,
     )
     plate.rotation_euler.y = 0.034
     inset = box(
@@ -354,7 +555,7 @@ def make_product_body(bpy, scene, mower):
         (0.175, 0.116, 0.009),
         graphite,
         0.004,
-        chassis,
+        shell_root,
     )
     inset.rotation_euler.y = 0.034
     box(
@@ -364,7 +565,7 @@ def make_product_body(bpy, scene, mower):
         (0.068, 0.049, 0.018),
         soft,
         0.009,
-        chassis,
+        shell_root,
     )
     box(
         bpy,
@@ -373,9 +574,9 @@ def make_product_body(bpy, scene, mower):
         (0.053, 0.034, 0.016),
         warm,
         0.006,
-        chassis,
+        shell_root,
     )
-    box(bpy, "Low navigation pod", (0.017, 0.0, 0.218), (0.083, 0.091, 0.047), graphite, 0.014, chassis)
+    box(bpy, "Low navigation pod", (0.017, 0.0, 0.218), (0.083, 0.091, 0.047), graphite, 0.014, shell_root)
     box(
         bpy,
         "Navigation pod optical slit",
@@ -383,84 +584,100 @@ def make_product_body(bpy, scene, mower):
         (0.012, 0.058, 0.016),
         optical,
         0.006,
-        chassis,
+        shell_root,
     )
-    box(bpy, "Top status glazing", (-0.084, 0.0, 0.237), (0.018, 0.034, 0.003), running, 0.001, chassis)
+    box(bpy, "Top status glazing", (-0.084, 0.0, 0.237), (0.018, 0.034, 0.003), running, 0.001, shell_root)
 
-    wheels = tuple(
-        _wheel(bpy, chassis, sign, mower.track_m, (rubber, tread, alloy, soft, accent)) for sign in (1, -1)
-    )
-    tube(
-        bpy,
-        "Rear support swivel pin",
-        (-0.177, 0.0, 0.026),
-        (-0.177, 0.0, 0.070),
-        0.016,
-        0.016,
-        alloy,
-        20,
-        chassis,
-    )
-    tube(
-        bpy,
-        "Protected rear caster",
-        (-0.173, -0.018, 0.030),
-        (-0.173, 0.018, 0.030),
-        0.030,
-        0.030,
-        rubber,
-        30,
-        chassis,
-    )
-    tube(
-        bpy,
-        "Underbody front support roller",
-        (0.164, -0.022, 0.033),
-        (0.164, 0.022, 0.033),
-        0.033,
-        0.033,
-        rubber,
-        30,
-        chassis,
-    )
-    for side in (-1, 1):
-        box(
+    if profile is None:
+        wheels = tuple(
+            _wheel(bpy, chassis, sign, mower.track_m, (rubber, tread, alloy, soft, accent)) for sign in (1, -1)
+        )
+        tube(
             bpy,
-            "Underbody contact carrier",
-            (_PAD_X_M, side * _PAD_HALF_SPACING_M, 0.028),
-            (0.037, 0.022, 0.018),
-            soft,
-            0.004,
+            "Rear support swivel pin",
+            (-0.177, 0.0, 0.026),
+            (-0.177, 0.0, 0.070),
+            0.016,
+            0.016,
+            alloy,
+            20,
             chassis,
         )
-        box(
+        tube(
             bpy,
-            "Mower-side copper charge pad",
-            (_PAD_X_M, side * _PAD_HALF_SPACING_M, _PAD_CONTACT_Z_M + 0.001),
-            (0.024, 0.013, 0.003),
-            copper,
-            0.001,
+            "Protected rear caster",
+            (-0.173, -0.018, 0.030),
+            (-0.173, 0.018, 0.030),
+            0.030,
+            0.030,
+            rubber,
+            30,
             chassis,
         )
+        tube(
+            bpy,
+            "Underbody front support roller",
+            (0.164, -0.022, 0.033),
+            (0.164, 0.022, 0.033),
+            0.033,
+            0.033,
+            rubber,
+            30,
+            chassis,
+        )
+        for side in (-1, 1):
+            box(
+                bpy,
+                "Underbody contact carrier",
+                (_PAD_X_M, side * _PAD_HALF_SPACING_M, 0.028),
+                (0.037, 0.022, 0.018),
+                soft,
+                0.004,
+                chassis,
+            )
+            box(
+                bpy,
+                "Mower-side copper charge pad",
+                (_PAD_X_M, side * _PAD_HALF_SPACING_M, _PAD_CONTACT_Z_M + 0.001),
+                (0.024, 0.013, 0.003),
+                copper,
+                0.001,
+                chassis,
+            )
+    else:
+        finishes = (rubber, tread, alloy, soft, accent)
+        wheels = tuple(_presentation_wheel(bpy, chassis, volume, finishes) for volume in profile.wheels[:2])
+        wheels += (_presentation_caster(bpy, chassis, profile.wheels[2], rubber, alloy, soft),)
+        for side in (-1, 1):
+            pad = (profile.contact_x_m, side * profile.contact_half_spacing_m)
+            box(bpy, "Sealed forward charge-pad carrier", (*pad, profile.contact_bottom_m + .009),
+                (.035, .022, .015), soft, .003, chassis)
+            box(bpy, "Mower forward copper charge pad", (*pad, profile.contact_bottom_m + .0015),
+                (.022, .013, .003), copper, .0006, chassis)
 
     bx, by = mower.blade_xy_m
     deck_radius = mower.blade_radius_m
-    shroud_radius = min(deck_radius + .012, mower.width_m / 2 - .001)
-    tube(
-        bpy,
-        "Recessed protective cutting shroud",
-        (bx, by, 0.038),
-        (bx, by, 0.047),
-        shroud_radius - .001,
-        shroud_radius,
-        soft,
-        72,
-        chassis,
-    )
+    shroud_radius = (min(deck_radius + .012, mower.width_m / 2 - .001)
+                     if profile is None else profile.guard_radius_m)
+    if profile is None:
+        tube(bpy, "Recessed protective cutting shroud", (bx, by, .038), (bx, by, .047),
+             shroud_radius - .001, shroud_radius, soft, 72, chassis)
+    else:
+        count = 96
+        low, high = profile.guard_z_m
+        rings = ((shroud_radius - .003, low), (shroud_radius, low + .002),
+                 (shroud_radius, high), (shroud_radius - .003, high))
+        vertices = [(bx + radius * cos(i * tau / count), by + radius * sin(i * tau / count), z)
+                    for radius, z in rings for i in range(count)]
+        faces = [(row * count + i, row * count + (i + 1) % count,
+                  ((row + 1) % 4) * count + (i + 1) % count, ((row + 1) % 4) * count + i)
+                 for row in range(4) for i in range(count)]
+        shroud = mesh_object(bpy, "Recessed protective cutting shroud", vertices, faces, soft)
+        shroud.parent = chassis
     disc = bpy.data.objects.new("Blade deck animated by sealed rotor envelope", None)
     scene.collection.objects.link(disc)
     disc.parent = chassis
-    disc.location = (bx, by, 0.031)
+    disc.location = (bx, by, .031 if profile is None else sum(profile.blade_z_m) / 2)
     tube(
         bpy,
         "Stamped cutter plate",
@@ -472,19 +689,35 @@ def make_product_body(bpy, scene, mower):
         56,
         disc,
     )
-    for i in range(3):
-        theta = i * tau / 3
-        x, y = (deck_radius - 0.018) * cos(theta), (deck_radius - 0.018) * sin(theta)
-        blade = box(
-            bpy,
-            "Low-profile guarded cutter tip",
-            (x, y, -0.001),
-            (0.033, 0.013, 0.003),
-            alloy,
-            0.0011,
-            disc,
-        )
-        blade.rotation_euler.z = theta
+    if profile is None:
+        for i in range(3):
+            theta = i * tau / 3
+            x, y = (deck_radius - 0.018) * cos(theta), (deck_radius - 0.018) * sin(theta)
+            blade = box(
+                bpy,
+                "Low-profile guarded cutter tip",
+                (x, y, -0.001),
+                (0.033, 0.013, 0.003),
+                alloy,
+                0.0011,
+                disc,
+            )
+            blade.rotation_euler.z = theta
+    else:
+        # The trimmed annular lips reach the exact effective 140 mm radius.
+        low, high = (z - disc.location.z for z in profile.blade_z_m)
+        half = asin(.0065 / deck_radius)
+        for i in range(3):
+            theta = i * tau / 3
+            vertices = [(r * cos(a), r * sin(a), z) for z in (low, high)
+                        for r in (deck_radius - .033, deck_radius)
+                        for a in (theta - half, theta, theta + half)]
+            perimeter = (0, 1, 2, 5, 4, 3)
+            faces = [perimeter[::-1], tuple(j + 6 for j in perimeter)]
+            faces.extend((a, b, b + 6, a + 6) for a, b in
+                         zip(perimeter, (*perimeter[1:], perimeter[0]), strict=True))
+            blade = mesh_object(bpy, "Measured cutter lip R140", vertices, faces, alloy)
+            blade.parent = disc
     return chassis, wheels, disc, running_signal
 
 
@@ -512,7 +745,7 @@ def _cable(bpy, parent, finish):
     curve.materials.append(finish)
 
 
-def make_charging_station(bpy, scene, anchor, grade):
+def make_charging_station(bpy, scene, anchor, grade, *, profile=None):
     root = bpy.data.objects.new("Physical docking frame", None)
     scene.collection.objects.link(root)
     x, y, yaw = anchor
@@ -537,90 +770,116 @@ def make_charging_station(bpy, scene, anchor, grade):
     )
     charge, indicator = _light(bpy, "Charging contact LED", (0.32, 0.79, 0.49))
 
-    # Side rails are outboard of the robot. Wheelways sit at grade around the pad.
-    box(
-        bpy,
-        "Low central charging platform",
-        (-0.021, 0.0, 0.006),
-        (0.645, 0.232, 0.012),
-        polymer,
-        0.004,
-        root,
-    )
-    for side in (-1, 1):
+    if profile is None:
+        # Side rails are outboard of the robot. Wheelways sit at grade around the pad.
         box(
             bpy,
-            "Slate inset wheelway",
-            (-0.010, side * 0.164, 0.001),
-            (0.669, 0.105, 0.002),
+            "Low central charging platform",
+            (-0.021, 0.0, 0.006),
+            (0.645, 0.232, 0.012),
             polymer,
-            0.00085,
-            root,
-        )
-        box(
-            bpy,
-            "Raised guide outside wheel sweep",
-            (0.060, side * 0.226, 0.015),
-            (0.360, 0.031, 0.028),
-            polymer,
-            0.010,
-            root,
-        )
-        box(
-            bpy,
-            "Flush tapered entry rail",
-            (-0.213, side * 0.226, 0.003),
-            (0.205, 0.030, 0.006),
-            polymer,
-            0.002,
-            root,
-        )
-        box(
-            bpy,
-            "Dock rail status inlay",
-            (-0.246, side * 0.227, 0.006),
-            (0.091, 0.014, 0.002),
-            accent,
-            0.0008,
-            root,
-        )
-        for n in range(5):
-            box(
-                bpy,
-                "Molded anti-slip entry rib",
-                (-0.304 + 0.020 * n, side * 0.143, 0.003),
-                (0.008, 0.076, 0.003),
-                soft,
-                0.001,
-                root,
-            )
-        box(
-            bpy,
-            "Recessed retaining foot screw",
-            (0.227, side * 0.222, 0.027),
-            (0.010, 0.010, 0.003),
-            anodized,
-            0.001,
-            root,
-        )
-        box(
-            bpy,
-            "Charging seat pad guide",
-            (_PAD_X_M, side * _PAD_HALF_SPACING_M, 0.012),
-            (0.044, 0.025, 0.012),
-            soft,
             0.004,
             root,
         )
-        box(
-            bpy,
-            "Isolated mating contact",
-            (_PAD_X_M, side * _PAD_HALF_SPACING_M, 0.018),
-            (0.025, 0.013, 0.006),
-            copper,
-            0.001,
-            root,
-        )
+        for side in (-1, 1):
+            box(
+                bpy,
+                "Slate inset wheelway",
+                (-0.010, side * 0.164, 0.001),
+                (0.669, 0.105, 0.002),
+                polymer,
+                0.00085,
+                root,
+            )
+            box(
+                bpy,
+                "Raised guide outside wheel sweep",
+                (0.060, side * 0.226, 0.015),
+                (0.360, 0.031, 0.028),
+                polymer,
+                0.010,
+                root,
+            )
+            box(
+                bpy,
+                "Flush tapered entry rail",
+                (-0.213, side * 0.226, 0.003),
+                (0.205, 0.030, 0.006),
+                polymer,
+                0.002,
+                root,
+            )
+            box(
+                bpy,
+                "Dock rail status inlay",
+                (-0.246, side * 0.227, 0.006),
+                (0.091, 0.014, 0.002),
+                accent,
+                0.0008,
+                root,
+            )
+            for n in range(5):
+                box(
+                    bpy,
+                    "Molded anti-slip entry rib",
+                    (-0.304 + 0.020 * n, side * 0.143, 0.003),
+                    (0.008, 0.076, 0.003),
+                    soft,
+                    0.001,
+                    root,
+                )
+            box(
+                bpy,
+                "Recessed retaining foot screw",
+                (0.227, side * 0.222, 0.027),
+                (0.010, 0.010, 0.003),
+                anodized,
+                0.001,
+                root,
+            )
+            box(
+                bpy,
+                "Charging seat pad guide",
+                (_PAD_X_M, side * _PAD_HALF_SPACING_M, 0.012),
+                (0.044, 0.025, 0.012),
+                soft,
+                0.004,
+                root,
+            )
+            box(
+                bpy,
+                "Isolated mating contact",
+                (_PAD_X_M, side * _PAD_HALF_SPACING_M, 0.018),
+                (0.025, 0.013, 0.006),
+                copper,
+                0.001,
+                root,
+            )
+    else:
+        # Render the two same load-bearing planes that wheel replay queries.
+        for surface in dock_support_surfaces((0., 0., 0.), 0.):
+            xy = np.asarray(surface.polygon_xy_m)
+            origin = np.asarray(surface.reference_xyz_m)
+            z = origin[2] + (xy - origin[:2]) @ surface.gradient
+            vertices = np.concatenate((np.column_stack((xy, np.full(len(xy), -.003))),
+                                       np.column_stack((xy, z))))
+            edges = (0, 1, 2, 3, 0)
+            faces = [(3, 2, 1, 0), (4, 5, 6, 7)]
+            faces.extend((a, b, b + 4, a + 4) for a, b in zip(edges[:-1], edges[1:], strict=True))
+            mesh = mesh_object(bpy, surface.id, vertices.tolist(), faces, polymer)
+            mesh.parent = root
+        for side in (-1., 1.):
+            box(bpy, "Outboard charging guide", (.058, side * .226, .018),
+                (.311, .023, .025), polymer, .007, root)
+            box(bpy, "Sage guide accent", (.061, side * .224, .029),
+                (.092, .011, .003), accent, .001, root)
+            x_pos = profile.station_contact_x_m
+            lateral = side * profile.contact_half_spacing_m
+            top = DOCK_PLATFORM_Z_M + profile.contact_bottom_m
+            box(bpy, "Isolated forward spring-pad guide", (x_pos, lateral, .020),
+                (.042, .025, .015), soft, .003, root)
+            box(bpy, "Front mating charge contact", (x_pos, lateral, top - .003),
+                (.022, .013, .006), copper, .0006, root)
 
     box(bpy, "Charging station backplate", (0.333, 0.0, 0.157), (0.074, 0.468, 0.310), back, 0.027, root)
     box(
@@ -663,24 +922,53 @@ def make_charging_station(bpy, scene, anchor, grade):
     return indicator
 
 
+def product_support_surfaces(bundle, scene, dock_pose, grade):
+    """Collect registered load layers, including the visible masonry mowing strip."""
+    surfaces = [TerrainSurface("soil", bundle.terrain)]
+    base = float(bundle.terrain.height_m[0, 0])
+    for record in bundle.manifest["identity"].get("hero_regions", ()):
+        elevation = {"paving": .0015, "grass": .0003}.get(record["kind"])
+        if elevation is not None:
+            points = tuple(map(tuple, record["polygon_xy_m"]))
+            surfaces.append(PlanarSurface(record["id"], points, (0., 0., base + elevation)))
+    for obj in scene.objects:
+        if not obj.name.startswith(("Shadow at the stone joint", "Honed granite edging",
+                                    "Pale limestone mowing stones", "Fossil-gray limestone mowing stones")):
+            continue
+        for face in obj.data.polygons:
+            vertices = tuple(obj.matrix_world @ obj.data.vertices[i].co for i in face.vertices)
+            poly = tuple((point.x, point.y) for point in vertices)
+            surfaces.append(PlanarSurface(obj.name, poly, tuple(vertices[0])))
+    return (*surfaces, *dock_support_surfaces(dock_pose, grade))
+
+
 def make_product(bpy, scene, bundle, description):
-    chassis, wheels, disc, running = make_product_body(bpy, scene, bundle.resolved_config.mower)
+    mower = bundle.resolved_config.mower
+    identifier = description.get("vehicle_profile_id")
+    cut_height = bundle.resolved_config.grass.cut_height_m if identifier == "u09-presentation-280" else None
+    profile = resolved_profile(identifier, mower, cut_height_m=cut_height) if identifier else None
+    if identifier == "u08-research-408":
+        profile = None  # Retain the measured historical construction in this replay.
+    chassis, wheels, disc, running = make_product_body(bpy, scene, mower, profile=profile)
     dock_pose = description["dock_pose"]
     grade = float(sample_height(bundle.terrain, np.array([dock_pose[:2]]))[0])
-    dock_light = make_charging_station(bpy, scene, dock_pose, grade)
+    dock_light = make_charging_station(bpy, scene, dock_pose, grade, profile=profile)
     trajectory = bundle.trajectory
     rotor = bundle.story.rotor_fraction
     t = trajectory.time_s
     rotor_travel = np.r_[0.0, np.cumsum((rotor[:-1] + rotor[1:]) * 0.5 * np.diff(t) * tau * 48)]
+    rates = np.asarray(trajectory.wheel_speeds)
+    caster_yaw, surfaces = None, ()
+    radii = np.full(2, _WHEEL_RADIUS_M)
+    if profile is not None:
+        caster_yaw, caster_speed = caster_commands(rates, profile.track_m, profile.wheels[-1].center_m[0])
+        rates = np.column_stack((rates, caster_speed))
+        radii = np.array([wheel.radius_m for wheel in profile.wheels])
+        bpy.context.view_layer.update()
+        surfaces = product_support_surfaces(bundle, scene, dock_pose, grade)
     replay = ProductReplay(
-        t,
-        wheel_distance(trajectory),
-        wheels,
-        disc,
-        rotor_travel,
-        running,
-        dock_light,
-        float(description["undock_s"]),
-        float(description["charging_start_s"]),
+        t, rates, radii, wheel_angles(t, rates, radii, np.zeros(len(radii))), wheels, disc,
+        rotor_travel, running, dock_light, float(description["undock_s"]),
+        float(description["charging_start_s"]), chassis, trajectory, profile, surfaces, caster_yaw,
     )
     return chassis, replay

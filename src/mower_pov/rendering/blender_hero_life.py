@@ -1,6 +1,6 @@
 """Hero actors replay the same sealed tracks that produced the numeric evidence."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from types import SimpleNamespace
 
@@ -8,6 +8,7 @@ import numpy as np
 
 from ..actors.behavior import story_track
 from ..actors.gait import evaluate_dog
+from ..final_closeout.actor_contact import ActorAsset, SupportProvider, bake_actor_motion
 from ..terrain import sample_height
 from .blender_course import _garden_ball
 from .blender_dog import make_dog
@@ -15,6 +16,26 @@ from .blender_enclosed import make_toy_truck
 from .blender_life import _hedgehog
 from .blender_scene import material
 from ..cases.toy_vision import TOY_FOOTPRINT_M
+
+
+def build_dog_replay(bpy, support, track, seed, *, groom=True, clay=False, attention_track=None):
+    dog = make_dog(bpy, seed, groom=groom, clay=clay)
+    binding = getattr(dog, "groom_binding_digest", None)
+    motion = bake_actor_motion(ActorAsset("dog", groom_binding_digest=binding),
+                               track, support, seed, attention_track=attention_track)
+    return dog, motion
+
+
+def build_hedgehog_replay(bpy, support, track, seed, *, scale=1., attention_track=None):
+    hedgehog = _hedgehog(bpy, seed, fitted=True)
+    hedgehog.body.scale = (scale,) * 3
+    motion = bake_actor_motion(ActorAsset("hedgehog", scale),
+                               track, support, seed, attention_track=attention_track)
+    return hedgehog, motion
+
+
+def apply_grounded_actor(actor, motion, time):
+    actor.apply(motion.evaluate(time))
 
 
 def _apply_dog(actor, terrain, track, time):
@@ -80,6 +101,7 @@ def _rolling_ball(bpy, terrain, track, radius_m):
 @dataclass
 class HeroLife:
     replays: tuple
+    motions: dict = field(default_factory=dict)
 
     def apply(self, time):
         for replay in self.replays:
@@ -106,23 +128,38 @@ def _moving_truck(bpy, terrain, track):
 def make_hero_life(bpy, bundle, actors):
     terrain = bundle.terrain
     seed = bundle.resolved_config.seed
+    identity = bundle.manifest["identity"]
     irregular = any(region["id"] == "enclosed-lawn" and len(region["polygon_xy_m"]) > 4
-                    for region in bundle.manifest["identity"].get("hero_regions", ()))
+                    for region in identity.get("hero_regions", ()))
+    description = identity.get("hero_product", {})
+    closeout = any(str(value).lower().startswith("u09") for value in
+                   (identity.get("animal_asset_id"), description.get("animal_asset_id"),
+                    description.get("vehicle_profile_id")))
+    support = SupportProvider.from_bundle(bundle) if closeout else None
     interactive = any(actor["kind"] == "toy" for actor in actors)
-    replays = []
+    replays, motions = [], {}
     for actor in actors:
         track = story_track(bundle, actor["id"])
         if actor["kind"] == "dog":
-            replays.append(partial(_apply_dog, make_dog(bpy, seed), terrain, track))
+            if closeout:
+                dog, motion = build_dog_replay(bpy, support, track, seed, attention_track=bundle.trajectory)
+                replays.append(partial(apply_grounded_actor, dog, motion))
+                motions["dog"] = motion
+            else:
+                replays.append(partial(_apply_dog, make_dog(bpy, seed, legacy=True), terrain, track))
         elif actor["kind"] == "hedgehog":
-            hedgehog = _hedgehog(bpy, seed)
-            if irregular:
-                # The native mesh's horizontal radius includes quills and the moving snout.
-                hedgehog[0].scale = (actor["radius_m"] / .225,) * 3
-            replays.append(partial(_apply_hedgehog, hedgehog, terrain, track,
-                                  mower=bundle.trajectory if interactive else None))
+            scale = actor["radius_m"] / .225 if irregular else 1.
+            if closeout:
+                hedgehog, motion = build_hedgehog_replay(bpy, support, track, seed, scale=scale)
+                replays.append(partial(apply_grounded_actor, hedgehog, motion))
+                motions["hedgehog"] = motion
+            else:
+                hedgehog = _hedgehog(bpy, seed)
+                hedgehog[0].scale = (scale,) * 3
+                replays.append(partial(_apply_hedgehog, hedgehog, terrain, track,
+                                      mower=bundle.trajectory if interactive else None))
         elif actor["kind"] == "toy":
             replays.append(_moving_truck(bpy, terrain, track))
         elif actor["kind"] == "ball":
             replays.append(_rolling_ball(bpy, terrain, track, actor["radius_m"]).apply)
-    return HeroLife(tuple(replays))
+    return HeroLife(tuple(replays), motions)

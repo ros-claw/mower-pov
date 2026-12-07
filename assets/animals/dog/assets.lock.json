@@ -1,0 +1,90 @@
+{
+  "appearance_reference": "https://www.fci.be/nomenclature/Standards/161g06-en.pdf",
+  "asset_id": "u09-warm-short-haired-family-dog",
+  "authors": [
+    "Mower POV contributors"
+  ],
+  "axes": "+X nose, +Y left, +Z up",
+  "blender": "5.2.4 LTS",
+  "bones": {
+    "chest": "chest",
+    "ear+1": "ear+1",
+    "ear-1": "ear-1",
+    "front_left.lower": "front_left.lower",
+    "front_left.paw": "front_left.paw",
+    "front_left.upper": "front_left.upper",
+    "front_right.lower": "front_right.lower",
+    "front_right.paw": "front_right.paw",
+    "front_right.upper": "front_right.upper",
+    "head": "head",
+    "hind_left.lower": "hind_left.lower",
+    "hind_left.paw": "hind_left.paw",
+    "hind_left.upper": "hind_left.upper",
+    "hind_right.lower": "hind_right.lower",
+    "hind_right.paw": "hind_right.paw",
+    "hind_right.upper": "hind_right.upper",
+    "neck": "neck",
+    "pelvis": "pelvis",
+    "spine": "spine",
+    "tail": "tail",
+    "tail_tip": "tail_tip"
+  },
+  "bounds_m": [
+    [
+      -0.451252281665802,
+      -0.12999793887138367,
+      -1.8626450382086546e-09
+    ],
+    [
+      0.44498711824417114,
+      0.1302042156457901,
+      0.5713534355163574
+    ]
+  ],
+  "collision_proxy_radius_m": 0.46,
+  "groom_binding_sha256": "3eec0562e440487f37d2c8b125cf41d0a8ef8e1aafe2572adadbb0dd2dff3976",
+  "guide_curves": 356,
+  "hair_strands": 56000,
+  "license": "GPL-3.0-or-later",
+  "license_file": "LICENSE",
+  "meters_per_unit": 1.0,
+  "modifiable": true,
+  "redistributable": true,
+  "reference_use": "Surface anatomy and coat reference only. No files or illustration pixels are shipped.",
+  "required_actions": [
+    "stand",
+    "walk",
+    "decelerate",
+    "stop",
+    "sniff",
+    "turn_head",
+    "resume"
+  ],
+  "rest_horizontal_radius_m": 0.4517758786678314,
+  "schema": 1,
+  "seed": 20261202,
+  "skin_faces": 62228,
+  "skin_vertices": 62230,
+  "source": "Original procedural dog geometry, skinning, facial details, materials and grooming, revised from the project's own U08 dog.",
+  "sources": [
+    {
+      "file": "blender_dog.py",
+      "sha256": "9c96d2d4f11c938e8d1667da0681c2979012c518cb89a761491fcebde63d99bd"
+    },
+    {
+      "file": "blender_dog_details.py",
+      "sha256": "c390639faab2c80d5ce01016afed37564c4c71deaa2ec5663e405137e6792a48"
+    },
+    {
+      "file": "blender_dog_groom.py",
+      "sha256": "7d1ac6be81ca6ff23f9c4a08d6f7c91bee8b2b9652104e1acec7f9b35fec3349"
+    },
+    {
+      "file": "blender_dog_legacy.py",
+      "sha256": "051c82b19f1baf483d0e92e4a8bc6058a33f6331fb370dd4d63019015637aeb0"
+    }
+  ],
+  "sources_directory": "src/mower_pov/rendering",
+  "textures": [],
+  "units": "m"
+}

@@ -25,9 +25,16 @@ def mount_camera(scene, config):
     return camera
 
 
+def apply_onboard_camera_pose(camera, config, body_pose):
+    from mathutils import Matrix
+
+    optical_pose = camera_pose(config, body_pose)
+    camera.matrix_world = Matrix(blender_camera_matrix(optical_pose).tolist())
+
+
 def apply_vehicle_pose(bundle, camera, chassis, time):
     from mathutils import Matrix
 
     body = sample_pose(bundle.trajectory, time)
     chassis.matrix_world = Matrix(body.tolist())
-    camera.matrix_world = Matrix(blender_camera_matrix(camera_pose(bundle.resolved_config, body)).tolist())
+    apply_onboard_camera_pose(camera, bundle.resolved_config, body)

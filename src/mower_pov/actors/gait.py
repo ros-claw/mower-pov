@@ -38,6 +38,7 @@ class LegPose:
     hip: tuple[float, float, float]
     knee: tuple[float, float, float]
     ankle: tuple[float, float, float]
+    paw_pitch_rad: float | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,11 @@ class DogPose:
     root: ActorPose
     body_z: float
     legs: dict[str, LegPose]
+    head_yaw_rad: float | None = None
+    head_pitch_rad: float | None = None
+    neck_pitch_rad: float | None = None
+    tail_yaw_rad: float | None = None
+    ear_pitch_rad: float | None = None
 
 
 def _contact_distance(distance, phase, total):

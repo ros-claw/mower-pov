@@ -6,6 +6,7 @@ import numpy as np
 
 from ..actors.behavior import story_track
 from ..actors.gait import evaluate_dog
+from ..final_closeout.actor_contact import ActorMotionCache
 from ..obstacles import (TRAMPOLINE_XY, distance_to_segment, toy_center,
                          trampoline_uprights)
 from .blender_wind import breeze, leaf_tilt
@@ -63,17 +64,20 @@ def _actor_pressure(xy, pressure, time, terrain, dog, hedgehog):
         timestamp = max(0., time - delay)
         fade = 1 - delay / .45
         if dog is not None:
-            pose = dog.evaluate(timestamp)
+            grounded = isinstance(dog, ActorMotionCache)
+            pose = dog.root_at(timestamp) if grounded else dog.evaluate(timestamp)
             nearby = np.flatnonzero((np.abs(xy - pose.xy) < .58).all(axis=1))
             if len(nearby):
                 pressed = pressure[nearby].copy()
-                gait = evaluate_dog(timestamp, terrain, dog)
-                for leg in gait.legs.values():
+                legs = dog.contacts_at(timestamp) if grounded else evaluate_dog(timestamp, terrain, dog).legs
+                for leg in legs.values():
                     if leg.planted:
                         _press_at(xy[nearby], pressed, leg.foot_world[:2], .089, .87 * fade)
                 pressure[nearby] = pressed
         if hedgehog is not None:
-            _press_at(xy, pressure, hedgehog.evaluate(timestamp).xy, .16, .72 * fade)
+            pose = (hedgehog.root_at(timestamp) if isinstance(hedgehog, ActorMotionCache)
+                    else hedgehog.evaluate(timestamp))
+            _press_at(xy, pressure, pose.xy, .16, .72 * fade)
 
 
 @dataclass
@@ -258,7 +262,7 @@ def _instance_nodes(bpy, obj, prototypes):
     modifier.node_group = tree
 
 
-def make_grass(scene, bundle):
+def make_grass(scene, bundle, *, actor_motions=None):
     import bpy
 
     roots, state = bundle.roots, bundle.cut_state
@@ -299,8 +303,9 @@ def make_grass(scene, bundle):
     identity = bundle.manifest["identity"]
     if "hero_regions" in identity:
         present = {actor["kind"]: actor["id"] for actor in identity.get("hero_actors", ())}
-        actors = tuple(story_track(bundle, present[kind]) if kind in present else None
-                       for kind in ("dog", "hedgehog")) if present else None
+        motions = actor_motions or {}
+        actors = tuple(motions.get(kind) or (story_track(bundle, present[kind]) if kind in present else None)
+                       for kind in ("dog", "hedgehog")) if present or motions else None
         props = np.zeros(len(xyz), dtype="f")
     else:
         actors = None if bundle.story is None or not len(bundle.story.tracks) else tuple(

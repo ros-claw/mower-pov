@@ -44,7 +44,8 @@ def test_skinned_dog_deforms_one_mesh_and_holds_ground_contacts(tmp_path, config
             pending.extend(edge.other_vert(vertex) for edge in vertex.link_edges)
         assert len(seen) == len(skin.verts), 'the dog skin must be one welded mesh'
         skin.free()
-        assert all(abs(sum(g.weight for g in v.groups) - 1.) < 1e-6
+        bones = set(group.index for group in dog.surface.vertex_groups if group.name in dog.bones)
+        assert all(abs(sum(g.weight for g in v.groups if g.group in bones) - 1.) < 1e-6
                    for v in dog.surface.data.vertices)
 
         first = None

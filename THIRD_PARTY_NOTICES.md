@@ -17,6 +17,10 @@ physical repeats, and SHA-256 checksums. [Poly Haven license](https://polyhaven.
 
 The dynamic short-haired dog is generated from original source included under the project
 license. Its provenance and rig measurements are recorded in the [asset notes](docs/dog-rig.zh-CN.md).
+The U09 revision uses original geometry, materials, rig and hair guides, recorded in the
+[U09 provenance and measurements](docs/u09-dog-asset.zh-CN.md) and
+[dog source lock](assets/animals/dog/assets.lock.json). The FCI conformation illustration
+was an anatomical reference and is excluded from the asset.
 
 The coiled hose, watering can, and panel ball in the multi-row course use original geometry
 and procedural materials created by the project. The course reuses the two CC0 house materials above.
