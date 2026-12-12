@@ -1,4 +1,4 @@
-"""Render the fixed U04 video minimap from one sealed simulation trace."""
+"""Render a video minimap from one sealed simulation trace."""
 
 import argparse
 from dataclasses import dataclass
@@ -54,6 +54,7 @@ class CoverageHistory:
 
     def __init__(self, grid: TargetGrid, terrain: Terrain, cut: CutState,
                  projection: MapProjection, size: tuple[int, int]):
+        self.target_id = grid.target_id
         row, col = np.nonzero(grid.target_mask)
         self.target_count = len(row)
         if not self.target_count:
@@ -74,7 +75,10 @@ class CoverageHistory:
         padding = ceil(1 / (grid.resolution_m * projection.pixels_per_m))
         sample_counts = []
         for axis, (centers, length, sign) in enumerate(zip((grid.x_m, grid.y_m), size, (1, -1))):
-            lattice = centers[0] + np.arange(-padding, len(centers)+padding) * grid.resolution_m
+            # Preserve the original center coordinates bit for bit. Rebuilding them
+            # can move samples across a projected pixel boundary by one ULP.
+            extra = np.arange(1, padding+1) * grid.resolution_m
+            lattice = np.r_[centers[0]-extra[::-1], centers, centers[-1]+extra]
             screen = projection.origin_px[axis] + sign * projection.pixels_per_m * lattice
             in_bounds = screen[(screen >= 0) & (screen < length)].astype(int)
             sample_counts.append(np.bincount(in_bounds, minlength=length))
@@ -175,6 +179,10 @@ def _phase_labels(stage, actions, frame_times_s):
 
 
 class ProductMinimap:
+    size = SIZE
+    style = "legacy"
+    still_frame = None
+
     def __init__(self, spec, trace, stage, actions):
         self.fps = trace.config.render.fps
         self.frame_count = trace.config.frame_count
@@ -292,29 +300,52 @@ class ProductMinimap:
             yield panel
 
 
-def render_minimap(run: Path, output: Path, case_id=CASE_ID):
+def make_minimap(spec, trace, stage, actions, style="legacy"):
+    if style == "legacy":
+        return ProductMinimap(spec, trace, stage, actions)
+    if style != "morning-yard":
+        raise ValueError(f"unknown minimap style {style!r}")
+    from morning_yard_map import FIELD, MorningYardMap
+
+    regions = resolve_regions(spec)
+    yard = [xy for r in regions.regions if r.kind in {"grass", "drivable"}
+            for xy in r.polygon_xy_m]
+    projection = MapProjection.fit(yard, FIELD)
+    coverage = CoverageHistory(build_target_grid(regions, .01), trace.terrain,
+                               trace.cut_state, projection, FIELD)
+    return MorningYardMap(trace, stage, actions, regions, projection, coverage)
+
+
+def render_minimap(run: Path, output: Path, case_id=CASE_ID, style="legacy"):
     spec, trace, verdict = load_episode(run, case_id)
     if not verdict["passed"]:
         raise ValueError("minimap requires a passing sealed episode")
     episode = run / "episodes" / case_id
     stage = read_json(episode / "continuous-course.json")
     actions = read_json(episode / "observation-action-log.json")["actions"]
-    hud = ProductMinimap(spec, trace, stage, actions)
+    hud = make_minimap(spec, trace, stage, actions, style)
     if hud.target_id != verdict["metrics"]["target_id"]:
         raise ValueError("minimap uses a different target from the sealed episode")
+    encode_minimap(hud, output, trace.state_id)
 
+
+def encode_minimap(hud, output: Path, state_id):
+    width, height = hud.size
+    still = None
     output.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile(prefix=f".{output.stem}.", suffix=".mkv", dir=output.parent, delete=False) as stream:
         temporary = Path(stream.name)
     command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo",
-               "-pixel_format", "rgba", "-video_size", f"{SIZE[0]}x{SIZE[1]}", "-framerate", str(hud.fps),
+               "-pixel_format", "rgba", "-video_size", f"{width}x{height}", "-framerate", str(hud.fps),
                "-i", "pipe:0", "-an", "-c:v", "ffv1", "-threads", "2", "-pix_fmt", "bgra",
                "-g", str(hud.fps), str(temporary)]
     try:
         with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
             try:
                 with encoder.stdin as picture:
-                    for frame in hud.frames():
+                    for i, frame in enumerate(hud.frames()):
+                        if i == hud.still_frame:
+                            still = frame
                         picture.write(frame.tobytes())
             except BrokenPipeError:
                 raise subprocess.CalledProcessError(encoder.wait(), command) from None
@@ -324,11 +355,18 @@ def render_minimap(run: Path, output: Path, case_id=CASE_ID):
     finally:
         temporary.unlink(missing_ok=True)
 
+    extras = {}
+    if still is not None:
+        snapshot = output.with_suffix(".png")
+        still.save(snapshot)
+        extras = {"style": hud.style, "still_frame": hud.still_frame, "still_sha256": hash_file(snapshot),
+                  "fade_in_start_s": hud.fade_in_start_s, "fade_in_end_s": hud.fade_in_end_s}
     write_json(output.with_suffix(".json"), {
-        "state_id": trace.state_id,
+        "state_id": state_id,
         "sha256": hash_file(output),
-        "width": SIZE[0],
-        "height": SIZE[1],
+        **extras,
+        "width": width,
+        "height": height,
         "frame_count": hud.frame_count,
         "first_frame": 0,
         "last_frame": hud.frame_count - 1,
@@ -344,11 +382,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True, type=Path)
     parser.add_argument("--case-id", default=CASE_ID)
+    parser.add_argument("--style", choices=("legacy", "morning-yard"), default="legacy",
+                        help="morning-yard also saves a pre-fade PNG beside the lossless stream")
     parser.add_argument("--output", required=True, type=Path, help="FFV1/BGRA Matroska stream (.mkv)")
     args = parser.parse_args()
     if args.output.suffix != ".mkv":
         parser.error("--output must use the .mkv extension")
-    render_minimap(args.run, args.output, args.case_id)
+    render_minimap(args.run, args.output, args.case_id, args.style)
 
 
 if __name__ == "__main__":

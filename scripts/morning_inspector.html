@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>晨光里的后院 · 作业回放</title>
+<style>
+:root{--ink:#143b34;--muted:#65766b;--line:#d4d9ca;--paper:#f6f5ed;--leaf:#aee47b;--sun:#edbb57;--shadow:#102f28}
+*{box-sizing:border-box}html{background:var(--paper);color:var(--ink);font:16px "Noto Sans CJK SC","PingFang SC","Microsoft Yahei",sans-serif;font-variant-numeric:tabular-nums}body{margin:auto;width:min(1570px,95%)}button,input,a{font:inherit;color:inherit;cursor:pointer}button{background:none;border:0}button:hover{color:#377659}
+header,footer,.row,.foot,.clock{display:flex;align-items:center;justify-content:space-between;gap:12px}header{padding:26px 0 21px}.brand{display:flex;align-items:center;gap:14px;font-size:14px;font-weight:700;letter-spacing:.04em}.logo{width:36px;color:#236b4c}.over,.meta,label,.foot,footer{font-size:13px;color:var(--muted)}.over{letter-spacing:.12em;font:600 12px monospace}a{text-decoration:none;border-bottom:1px solid #b8c3ad;padding-bottom:2px}
+h1{font-size:clamp(25px,2.5vw,39px);letter-spacing:.035em;margin:0}h2{font-size:18px;margin:0}p{margin:0}.shell{display:grid;grid-template-columns:1.92fr 1fr;gap:16px;align-items:stretch}.cinema{position:relative;display:grid;align-items:center;overflow:hidden;background:#071d19;border-radius:17px;aspect-ratio:16/9}
+video{width:100%;display:block;max-height:100%}.dash{border-radius:17px;color:#f6f9eb;padding:clamp(14px,1.6vw,26px);background:var(--shadow);display:flex;flex-direction:column;justify-content:space-between;gap:10px}.dash .over,.dash .meta{color:#b4c8b9}.live{display:flex;align-items:center;gap:9px;font-weight:600;font-size:clamp(16px,1.3vw,22px)}.pin{flex-shrink:0;width:9px;height:9px;border-radius:100%;background:var(--leaf)}.clock{font:500 15px monospace;color:#c3d5bf}.map{display:block;width:100%;aspect-ratio:705/312;cursor:crosshair;border-radius:6px;outline-offset:4px}.stage{position:relative}.stage p{line-height:1.6;min-height:1.6em;font-size:13px;color:#d0e1cd}.meta b{font-weight:400;margin-left:8px;color:#f8f9ec}.metrics{display:flex;justify-content:space-between;gap:4px;border-top:1px solid #ffffff29;padding-top:14px}.metric{min-width:0}.metric span{color:#c8d8c9;font-size:12px}.metric strong{display:block;font:500 clamp(20px,2.1vw,34px)/1.45 "Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}.metric:first-child strong{color:var(--leaf)}
+.rail{display:flex;align-items:center;gap:20px;padding:15px 3px 20px}.rail button{font-size:17px;padding:0;line-height:1}.rail time{font:600 14px monospace;white-space:nowrap}.ticks{flex:1;position:relative;height:24px;display:flex;align-items:center}.ticks i{position:absolute;bottom:0;height:5px;border-left:1px solid #859780;pointer-events:none}.ticks input{width:100%;margin:0;accent-color:#247452;height:5px}
+.section{padding:22px 0 15px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}.events{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 12px}.events button{text-align:left;display:flex;align-items:baseline;gap:10px;line-height:1.55;font-size:14px;font-weight:550;background:#e9ecdf;border-radius:7px;padding:12px 13px}.events button:hover{background:#dae7ce}.events .active{background:#1b5443!important;color:white}.events .active time{color:var(--leaf)}.events time{font:500 12px monospace;color:#4c7158}.foot{margin:24px 0 0;font-size:14px;line-height:1.9}.foot>p{max-width:75%}footer{border-top:1px solid var(--line);margin-top:24px;padding:19px 0 28px;font:12px monospace;letter-spacing:.02em}
+@media(max-width:1200px){.events{grid-template-columns:repeat(3,minmax(0,1fr))}.shell{grid-template-columns:1.62fr 1fr}.cinema{align-self:center}.dash{gap:4px}.metrics{padding-top:6px}}
+@media(max-width:930px){.shell{display:flex;flex-direction:column;gap:10px}.cinema{width:100%}.dash{padding:20px;gap:12px}.metric strong{font-size:26px}.events{grid-template-columns:repeat(2,minmax(0,1fr))}.brand>span{display:none}.foot,.section{align-items:start;flex-direction:column;gap:8px}.foot>p{max-width:none}header{padding:17px 0}.rail{gap:10px}.rail time{font-size:12px}}
+@media(max-width:525px){.events button{display:block;font-size:13px;padding:9px}.events time{display:block;margin-bottom:3px}.logo{display:none}.dash{padding:15px}.meta,.stage p{font-size:12px}header a{font-size:13px}.rail button{font-size:15px}footer{font-size:10px}.metric strong{font-size:23px}}
+</style>
+<header>
+ <div class="brand"><svg class="logo" viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M4 31V10a5 5 0 0 1 10 0v17a5 5 0 0 0 10 0V10a5 5 0 0 1 10 0v19"/></svg>
+ <h1>晨光里的后院</h1><span class="over">MOWER POV &nbsp; / &nbsp; U10</span></div>
+ <a href="U09-U10-comparison.png">查看新旧路线对照 ↗</a>
+</header>
+<main>
+<div class="shell">
+ <div class="cinema"><video id="film" playsinline controls preload="metadata" poster="cover.jpg"></video></div>
+ <aside class="dash">
+  <div class="row"><span class="live"><i class="pin" id="lamp"></i><span id="mode">待命</span></span><span id="time" class="clock"></span></div>
+  <div class="stage"><canvas id="map" class="map" width="1410" height="624" aria-label="首次割草时间图。浅绿代表已割，深绿代表未割，点击草坪可跳转到首割时间。"></canvas>
+  <p id="probe" aria-live="polite">点选草坪任意位置，定位首次割到的画面</p></div>
+  <div class="metrics">
+   <div class="metric"><span>已割比例</span><strong id="ratio">0.00%</strong></div>
+   <div class="metric"><span>已割面积 · ㎡</span><strong id="area">0.00</strong></div>
+   <div class="metric"><span>总行程 · m</span><strong id="distance">0.00</strong></div>
+  </div>
+  <div class="row meta"><span>车速<b id="speed">0</b></span><span>刀盘相对转速<b id="rotor">0</b></span></div>
+ </aside>
+</div>
+<div class="rail">
+ <button id="previous" aria-label="上一帧" title="上一帧">◀︎Ⅰ</button>
+ <div class="ticks" id="ticks"><input type="range" id="scrub" aria-label="逐帧定位" min="0" value="0" step="1"></div>
+ <button id="next" aria-label="下一帧" title="下一帧">Ⅰ▶︎</button>
+ <time id="stamp"></time>
+</div>
+<div class="section"><h2>任务节点</h2><p class="meta">原速回放　·　浅绿为已割区域　·　白线为机身中心轨迹</p></div>
+<nav id="events" class="events" aria-label="按作业节点跳转"></nav>
+<div class="foot"><p id="method"></p><a id="original">打开完整视频 ↗</a></div>
+</main>
+<footer><span>MOWER POV　/　30 FPS　/　1×</span><span id="identity"></span></footer>
+<script>
+const data=__MISSION__;
+const el=id=>document.getElementById(id), video=el("film"), map=el("map"), ctx=map.getContext("2d"), scrub=el("scrub");
+const {path,n,fps,w,h}=data, last=n-1, timeline=Object.entries(data.labels);
+const raw=atob(data.first), first=new Uint16Array(w*h), cuts=new Uint32Array(n);
+for(let i=0;i<first.length;i++){first[i]=raw.charCodeAt(2*i)+256*raw.charCodeAt(2*i+1);if(first[i]<n)cuts[first[i]]++}
+for(let i=1;i<n;i++)cuts[i]+=cuts[i-1];
+video.src=data.film;el("original").href=data.film;scrub.max=last;
+el("identity").textContent="STATE  "+data.id.slice(0,16).toUpperCase();
+el("method").textContent="全程固定目标 "+(data.target/1e4).toFixed(3)+" ㎡，按 1 厘米网格记录首次切割。玩具车和动物标记来自合成观测。执行记录可在本页复查，页面不控制真实设备。";
+function clock(frame){const s=Math.floor(frame/fps);return String(Math.floor(s/60)).padStart(2,'0')+":"+String(s%60).padStart(2,'0')}
+const shorter={"更新玩具车估计位置并规划避让":"更新玩具车位置及路线","机载视觉发现未标注玩具车":"发现未标注玩具车","开始平行弓字割草":"开始弓字割草"};
+const buttons=data.events.map(({frame,title})=>{
+ const b=document.createElement("button"), t=document.createElement("time"), tick=document.createElement("i");
+ t.textContent=clock(frame); b.append(t,document.createTextNode(shorter[title]||title));b.title=title;b.onclick=()=>jump(frame);
+ el("events").append(b);tick.style.left=(frame/last*100)+"%";el("ticks").append(tick);return b;
+});
+const grass=document.createElement("canvas");grass.width=w;grass.height=h;
+const gc=grass.getContext("2d"), image=gc.createImageData(w,h);
+const mx=x=>x+104, my=y=>287-y;
+function dot(x,y,r,fill){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill()}
+function polygon(p,fill){ctx.beginPath();p.forEach(([x,y])=>ctx.lineTo(mx(x),my(y)));ctx.closePath();ctx.fillStyle=fill;ctx.fill()}
+let pointer=null,shown=-1;
+function draw(f,force=false){
+ f=Math.max(0,Math.min(last,Math.floor(f)));
+ if(shown===f&&!force)return;
+ const changed=shown<0||cuts[f]!==cuts[shown];shown=f;
+ const [x,y,yaw,metres,v,rotor,enabled]=path[f];
+ const cue=timeline.findLast(e=>+e[0]<=f)[1];
+ el("mode").textContent=cue;
+ el("time").textContent=clock(f)+"  /  "+clock(n);
+ el("lamp").style.background=enabled?"#b7ef83":rotor>0?"#f5b74a":"#8fcec6";
+ el("area").textContent=(cuts[f]/1e4).toFixed(3);el("ratio").textContent=(100*cuts[f]/data.target).toFixed(2)+"%";
+ el("distance").textContent=metres.toFixed(2);el("speed").textContent=v.toFixed(2)+" m/s";el("rotor").textContent=Math.round(rotor*100)+"%";
+ scrub.value=f;el("stamp").textContent="F "+String(f).padStart(5,"0")+" / "+last;
+ const active=data.events.findLastIndex(e=>e.frame<=f);
+ buttons.forEach((b,i)=>b.classList.toggle("active",i===active));
+ ctx.setTransform(2,0,0,2,0,0);ctx.clearRect(0,0,705,312);
+ if(changed){
+  for(let i=0;i<first.length;i++){
+   const t=first[i],j=i*4;
+   if(t===65535){image.data[j+3]=0;continue}
+   const done=t<=f;
+   image.data[j]=done?167:57;image.data[j+1]=done?216:104;image.data[j+2]=done?112:77;image.data[j+3]=255;
+  }
+  gc.putImageData(image,0,0);
+ }
+ ctx.save();ctx.translate(103.5,287.5);ctx.scale(1,-1);ctx.drawImage(grass,0,0);ctx.restore();
+ polygon(data.planter,"#b88454");
+ ctx.fillStyle="#416459";ctx.fillRect(11,209,65,53);ctx.fillStyle="#86a69a";ctx.fillRect(8,208,6,55);
+ ctx.beginPath();ctx.lineWidth=3.6;ctx.lineJoin="round";
+ for(let j=0;j<=f;j+=3)ctx.lineTo(mx(path[j][0]),my(path[j][1]));
+ ctx.lineTo(mx(x),my(y));ctx.strokeStyle="#183c38be";ctx.stroke();ctx.strokeStyle="#f9f8df";ctx.lineWidth=1.5;ctx.stroke();
+ ctx.font="bold 16px sans-serif";ctx.textAlign="center";
+ for(const [kind, sightings] of Object.entries(data.objects)){
+  const lastSeen=sightings.findLast(p=>p[0]<=f);
+  if(!lastSeen||kind!=="toy"&&f-lastSeen[0]>9)continue;
+  const ox=mx(lastSeen[1]),oy=my(lastSeen[2]);
+  dot(ox,oy,17,kind==="toy"?"#68cbdc":"#efc06b");ctx.fillStyle="#122f2a";
+  ctx.fillText(({toy:"车",dog:"犬",hedgehog:"猬"})[kind]||"?",ox,oy+5);
+ }
+ ctx.save();ctx.translate(mx(x),my(y));ctx.rotate(-yaw);ctx.fillStyle="#faf8eb";ctx.strokeStyle="#153730";ctx.lineWidth=4;
+ ctx.beginPath();ctx.roundRect(-25,-21,50,42,10);ctx.fill();ctx.stroke();
+ ctx.beginPath();ctx.moveTo(16,0);ctx.lineTo(-7,-12);ctx.lineTo(-7,12);ctx.fillStyle="#164636";ctx.fill();ctx.restore();
+ if(pointer){dot(mx(pointer.x),my(pointer.y),9,"#102824");dot(mx(pointer.x),my(pointer.y),5,"#f4c272")}
+}
+function jump(f){f=Math.max(0,Math.min(last,f));video.pause();draw(f);if(video.readyState>0)video.currentTime=(f+.1)/fps}
+function region(e){
+ const r=map.getBoundingClientRect(),x=Math.round((e.clientX-r.left)*705/r.width-104),y=Math.round(287-(e.clientY-r.top)*312/r.height);
+ if(x<0||x>=w||y<0||y>=h||first[y*w+x]===65535)return null;
+ return {x,y,frame:first[y*w+x]};
+}
+function describe(p){
+ if(!p)return "点选草坪任意位置，定位首次割到的画面";
+ if(p.frame===65534)return "这块草在本次任务结束时仍未割到";
+ return "首次割到　"+clock(p.frame)+"　·　第 "+p.frame+" 帧";
+}
+map.onpointermove=e=>el("probe").textContent=describe(region(e));
+map.onpointerleave=()=>el("probe").textContent=describe(pointer);
+map.onclick=e=>{pointer=region(e);el("probe").textContent=describe(pointer);if(pointer&&pointer.frame<n)jump(pointer.frame);draw(shown,true)};
+scrub.oninput=()=>jump(+scrub.value);el("next").onclick=()=>jump(shown+1);el("previous").onclick=()=>jump(shown-1);
+video.addEventListener("seeked",()=>draw(Math.floor(video.currentTime*fps+.0001)));
+if(video.requestVideoFrameCallback){
+ function onframe(_,info){if(!video.paused)draw(Math.round(info.mediaTime*fps));video.requestVideoFrameCallback(onframe)}
+ video.requestVideoFrameCallback(onframe);
+}else video.addEventListener("timeupdate",()=>{if(!video.paused)draw(video.currentTime*fps)});
+video.addEventListener("ended",()=>draw(last));
+draw(0);
+</script>
+</html>

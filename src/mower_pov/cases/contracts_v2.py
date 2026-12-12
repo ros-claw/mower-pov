@@ -79,10 +79,13 @@ class HeroSpec:
     rotor_stop_hold_s: float = .25
     expected_outcome: str | None = None
     camera_forward_m: float = .18
+    planner: str | None = None
 
 
 def hero_identity_data(spec: HeroSpec) -> dict:
     data = asdict(spec)
+    if spec.planner is None:
+        del data["planner"]
     for event in data["events"]:
         if event["start_s"] is None:
             del event["start_s"]

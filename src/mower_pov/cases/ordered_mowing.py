@@ -187,6 +187,10 @@ def plan_ordered_mowing(spec):
     grid = build_target_grid(regions, .02)
     work, links, counts, omitted = _ordered_blocks(course, groups, grid, local.initial_pose[0])
     legs, work, links = _join_work(opening, work, links, local, course, regions, grid)
+    return _certified_sweep(spec, local, regions, opening, legs, work, links, counts, omitted, pitch)
+
+
+def _certified_sweep(spec, local, regions, opening, legs, work, links, counts, omitted, pitch):
     motion = primitive_trace(local.initial_pose, legs, local.robot)
     whole = minimum_clearance(motion.xy, motion.yaw, motion.time_s, resolve_regions(local),
                               local.robot, local.clearance_m, motion.cut_enabled)

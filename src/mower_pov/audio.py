@@ -50,7 +50,7 @@ def _phase(rate, frequency):
             - frequency[0]) * (2 * np.pi / rate)
 
 
-def _yard_sound(time, noise_l, noise_r, rate):
+def _yard_sound(time, noise_l, noise_r, rate, *, morning=False):
     stereo = []
     gusts = .65 + .22 * np.sin(2.05 * time + .5) + .13 * np.sin(.48 * time)
     for signal in (noise_l, noise_r):
@@ -58,6 +58,8 @@ def _yard_sound(time, noise_l, noise_r, rate):
         leaves = 2.1 * (_average(signal, round(.0015 * rate)) - _average(signal, round(.012 * rate)))
         stereo.append((.016 * canopy * gusts + .006 * leaves).astype("f"))
     ambient = np.column_stack(stereo)
+    if morning:
+        return ambient * 1.3
     for start, base, pan in ((.70, 2630, -.51), (1.11, 3010, -.46), (8.98, 2420, .50),
                              (9.21, 2780, .58), (15.32, 3350, -.65), (27.42, 2290, .33),
                              (33.16, 2765, -.36), (33.47, 3110, -.41)):
@@ -74,6 +76,8 @@ def _yard_sound(time, noise_l, noise_r, rate):
 
 def mix_audio(bundle: RunBundle) -> AudioMix:
     cfg, trajectory = bundle.resolved_config, bundle.trajectory
+    product = bundle.manifest.get("identity", {}).get("hero_product") or {}
+    morning = product.get("art_direction") == "morning-yard"
     rate = cfg.audio.sample_rate_hz
     count = cfg.audio_frames
     time = np.arange(count) / rate
@@ -114,7 +118,19 @@ def mix_audio(bundle: RunBundle) -> AudioMix:
         blade[:, side] = rotor_gate * (.15 * rotation + .044 * whir)
         rasp = .55 * noise[side] + 1.8 * _average(noise[side], round(.0011 * rate))
         grass[:, side] = .044 * rotor_gate * cut * np.tanh(rasp)
-    ambient = _yard_sound(time, noise[0], noise[1], rate)
+        if morning:
+            # Rubber on grit and air in the deck follow wheel and rotor independently.
+            tread = _average(noise[side], round(.004 * rate)) * np.sin(.083*drive_phase)
+            motor[:, side] = .61*motor[:, side] + .106*motor_level*tread
+            flutter = .70 + .15*np.sin(.48*rotor_phase) + .11*np.sin(2*rotor_phase)
+            blade[:, side] = .57*blade[:, side] + .051*whir*flutter*rotor_gate
+            grass[:, side] *= .78
+    ambient = _yard_sound(time, noise[0], noise[1], rate, morning=morning)
+    if morning:
+        from .morning_sound import add_cues, mix_perspective, paw_sounds
+        add_cues(ambient, rate, cfg.seed, product)
+        paw_sounds(ambient, rate, bundle)
+        mix_perspective(time, product, motor, blade, grass)
     # Each near-mounted microphone also hears a little of the opposite traction wheel.
     drive = .81 * motor + .19 * motor[:, ::-1]
     master = drive + blade + grass + ambient

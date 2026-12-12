@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "id": "morning-yard",
+  "cases": [
+    {
+      "id": "U10-morning-yard",
+      "path": "../hero-video-v1/U10-morning-yard.json"
+    }
+  ]
+}

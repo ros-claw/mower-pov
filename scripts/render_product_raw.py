@@ -35,6 +35,30 @@ COLOR = ("format=gbrp,zscale=matrixin=gbr:transferin=iec61966-2-1:"
 
 
 @dataclass(frozen=True)
+class FilmEdition:
+    filename: str
+    preset: str = PRESET
+    profile: str | None = None
+    art: str | None = None
+    hud_size: tuple[int, int] = (312, 184)
+
+
+def film_edition(case_id):
+    """Keep presentation settings together without altering the physical mission."""
+    if case_id == "U10-morning-yard":
+        return FilmEdition("U10-晨光里的后院-完整原速.mp4", "continuous-hd", "u09-presentation-280",
+                           "morning-yard", (468, 276))
+    product_name = {
+        "U05-efficient-mission": "U05-弓字高效割草-原速.mp4",
+        "U06-precision-mission": "U06-视觉避障精修-原速.mp4",
+        "U07-yard-autonomy": "U07-后院自主割草-原速.mp4",
+        "U08-ordered-mowing": "U08-有序覆盖割草-原速.mp4",
+        "U09-280-u08-planner": "U09-家庭庭院割草-完整原速.mp4",
+    }.get(case_id, FILM_NAME)
+    return FilmEdition(product_name)
+
+
+@dataclass(frozen=True)
 class Shard:
     worker: int
     device: int
@@ -145,6 +169,9 @@ def _prepare(args):
     stage = read_json(episode / "continuous-course.json")
     camera = {"dock_pose": stage["dock_pose"], "undock_s": stage["undock_s"], **stage["docking"],
               "camera_edition": "cinematic"}
+    edition = film_edition(args.case_id)
+    if edition.art:
+        camera["art_direction"] = edition.art
     if args.presentation_profile is not None:
         from mower_pov.final_closeout.geometry_audit import resolved_profile
 
@@ -350,13 +377,16 @@ def _encode_window(destination, sources, first, stop, wav, *, hud=None, cues=(),
             "file": destination.name, "sha256": hash_file(destination)}
 
 
-def _hud_artifact(hud, state_id, frame_count):
+def _hud_artifact(hud, state_id, frame_count, edition=FilmEdition(FILM_NAME)):
+    width, height = edition.hud_size
     sidecar = hud.with_suffix(".json")
     record = read_json(sidecar)
     expected = {"state_id": state_id, "frame_count": frame_count, "fps": FPS,
-                "first_frame": 0, "last_frame": frame_count - 1, "width": 312, "height": 184}
+                "first_frame": 0, "last_frame": frame_count - 1, "width": width, "height": height}
+    if edition.art:
+        expected["style"] = edition.art
     if any(record.get(key) != value for key, value in expected.items()):
-        raise ValueError(f"HUD does not match the sealed U04 timeline: {sidecar}")
+        raise ValueError(f"HUD does not match the sealed timeline (U04 or later): {sidecar}")
     if hash_file(hud) != record["sha256"]:
         raise ValueError(f"HUD checksum differs from its manifest: {hud}")
     probe = json.loads(subprocess.check_output([
@@ -366,7 +396,7 @@ def _hud_artifact(hud, state_id, frame_count):
     ]))
     stream, packets = probe["streams"][0], probe["packets"]
     tick = Fraction(stream["time_base"])
-    if ((stream["codec_name"], stream["pix_fmt"], stream["width"], stream["height"]) != ("ffv1", "bgra", 312, 184)
+    if ((stream["codec_name"], stream["pix_fmt"], stream["width"], stream["height"]) != ("ffv1", "bgra", width, height)
             or Fraction(stream["avg_frame_rate"]) != FPS or len(packets) != frame_count
             or any(abs(row["pts"] * tick - Fraction(i, FPS)) > tick / 2 for i, row in enumerate(packets))):
         raise ValueError(f"HUD stream does not contain one alpha frame per source picture: {hud}")
@@ -374,16 +404,19 @@ def _hud_artifact(hud, state_id, frame_count):
 
 
 def _timeline(output, bundle):
+    from mower_pov import audio, morning_sound
+    sources = {Path(m.__file__).name: hash_file(Path(m.__file__)) for m in (audio, morning_sound)}
     wav, descriptor = output / "timeline.wav", output / "timeline.json"
     with (output / ".timeline.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if descriptor.exists() and wav.exists():
             info = read_json(descriptor)
-            if info["render_bundle_id"] == bundle.name and info["sha256"] == hash_file(wav):
+            if (info["render_bundle_id"] == bundle.name and info.get("sources") == sources
+                    and info["sha256"] == hash_file(wav)):
                 return wav, info
         print("Synthesizing full-timeline stereo audio", flush=True)
         synthesize_audio(load_bundle(bundle), wav)
-        info = {"render_bundle_id": bundle.name, "file": wav.name, "sha256": hash_file(wav)}
+        info = {"render_bundle_id": bundle.name, "sources": sources, "file": wav.name, "sha256": hash_file(wav)}
         write_json(descriptor, info)
     return wav, info
 
@@ -470,7 +503,8 @@ def _encode_stage(args, episode, trace, stage, bundle):
                 "fps": FPS, "preset": args.preset}
     if any(plan.get(key) != value for key, value in expected.items()):
         raise ValueError("render plan differs from the sealed product mission")
-    hud = _hud_artifact(args.hud, trace.state_id, count) if args.hud is not None else None
+    edition = film_edition(args.case_id)
+    hud = _hud_artifact(args.hud, trace.state_id, count, edition) if args.hud is not None else None
     dimensions = PRESETS[args.preset][:2]
     if args.stage == "preview":
         windows = [Preview(**row) for row in plan["previews"]]
@@ -492,13 +526,7 @@ def _encode_stage(args, episode, trace, stage, bundle):
     sources = _source_frames(args.scratch, plan, 0, count)
     ledgers = _copy_ledgers(args.output, args.scratch, plan, sources)
     wav, timeline = _timeline(args.output, bundle)
-    product_name = {
-        "U05-efficient-mission": "U05-弓字高效割草-原速.mp4",
-        "U06-precision-mission": "U06-视觉避障精修-原速.mp4",
-        "U07-yard-autonomy": "U07-后院自主割草-原速.mp4",
-        "U08-ordered-mowing": "U08-有序覆盖割草-原速.mp4",
-        "U09-280-u08-planner": "U09-家庭庭院割草-完整原速.mp4",
-    }.get(args.case_id, FILM_NAME)
+    product_name = edition.filename
     destination = args.output / "film" / product_name
     cues = _chapter_cues(episode, stage, count)
     print(f"Encoding and checking {destination}", flush=True)
@@ -513,7 +541,7 @@ def _encode_stage(args, episode, trace, stage, bundle):
                         "stage_sha256": hash_file(episode / "continuous-course.json"),
                         "source_frames": count, "fps": FPS, "playback_speed": 1.0, "camera_edition": "cinematic",
                         "preset": args.preset, "vehicle_profile_id": args.presentation_profile,
-                        "media": media, "hud": hud, "timeline_wav": timeline, "ledgers": ledgers,
+                        "art_direction": edition.art, "media": media, "hud": hud, "timeline_wav": timeline, "ledgers": ledgers,
                         "chapters": [{"frame": frame, "time_s": frame / FPS, "title": title}
                                      for frame, title in cues]})
     print(report.resolve(), flush=True)
@@ -525,13 +553,18 @@ def main(argv=None):
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--blender", type=Path)
     parser.add_argument("--case-id", default=CASE_ID)
-    parser.add_argument("--preset", choices=(PRESET, "continuous-hd"), default=PRESET)
+    parser.add_argument("--preset", choices=(PRESET, "continuous-hd"))
     parser.add_argument("--presentation-profile", choices=("u09-presentation-280",))
     parser.add_argument("--stage", choices=("render", "encode", "preview"), required=True)
     parser.add_argument("--gpus", default=DEFAULT_GPUS,
                         help="GPU indices, with repeated indices assigning multiple workers")
     parser.add_argument("--hud", type=Path, help="lossless minimap video")
     args = parser.parse_args(argv)
+    edition = film_edition(args.case_id)
+    args.presentation_profile = args.presentation_profile or edition.profile
+    args.preset = args.preset or edition.preset
+    if edition.art and args.preset != edition.preset:
+        parser.error(f"{args.case_id} requires the native {edition.preset} preset")
     if args.stage == "render" and args.blender is None:
         parser.error("--blender is required for rendering")
     if args.stage == "encode" and args.hud is None:

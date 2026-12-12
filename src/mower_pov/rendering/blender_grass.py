@@ -27,6 +27,29 @@ def wind_angle(absolute_s, phase, position):
     return .018 * np.sin(5.8 * absolute_s + position) + .015 * np.sin(9.3 * absolute_s + phase)
 
 
+def mown_lay(time_s, positions, first_cut):
+    """Estimate the brush direction at each root from actual motion, including reversals."""
+    delta = np.column_stack([
+        np.interp(first_cut, time_s, axis) - np.interp(first_cut - .08, time_s, axis)
+        for axis in positions[:, :2].T
+    ])
+    # Retain a small directional lean in the stubble after the deck passes.
+    return .33 * delta / np.maximum(.017, np.linalg.norm(delta, axis=1))[:, None]
+
+
+def lay_at(absolute_s, first_cut, lay):
+    return lay * np.clip((absolute_s - first_cut) / .15, 0., 1.)[:, None]
+
+
+def lamina_tint(tip, fraction, z, twist):
+    """Cool shaded lower leaves transition to brighter gold-green sun leaves."""
+    open_sky = np.clip((z - .039) / .027, 0., 1.)
+    basal = tip * np.array([.34, .57, .95])
+    color = basal * (1 - open_sky) + 1.13 * tip * open_sky
+    color *= (.35 + .91 * fraction) * (.95 + .16 * twist)
+    return color + np.array([.10, .083, .016]) * fraction ** 2 * open_sky
+
+
 def _press_at(xy, pressure, center, radius, weight):
     delta = xy - center
     near = np.flatnonzero((np.abs(delta) < radius).all(axis=1))
@@ -100,6 +123,7 @@ class GrassReplay:
     actors: tuple | None
     prop_press: np.ndarray
     reduce_prop_height: bool
+    lay: np.ndarray | None = None
 
     def apply(self, absolute_s):
         h = blade_length(self.h0, self.first_cut, absolute_s, self.target)
@@ -136,7 +160,10 @@ class GrassReplay:
             scale[:, 2] *= 1 - .80 * self.prop_press
         displayed = np.where(clipped, self.cut_variants, self.original_variants)
         self.mesh.attributes["leaf_variant"].data.foreach_set("value", displayed)
-        wind = leaf_tilt(breeze(absolute_s, x, y), self.yaw)
+        airflow = breeze(absolute_s, x, y)
+        if self.lay is not None:
+            airflow += lay_at(absolute_s, self.first_cut, self.lay)
+        wind = leaf_tilt(airflow, self.yaw)
         angles = np.column_stack((
             wind[:, 0] + wind_angle(absolute_s, self.phase, spatial_phase) + .65 * press,
             wind[:, 1] + wind_angle(absolute_s, self.phase + 1.3, .7 * spatial_phase),
@@ -147,7 +174,43 @@ class GrassReplay:
         self.mesh.update()
 
 
-def _leaf_material(bpy, name, tip_tint):
+def fresh_cut(vertices, faces, colors, height):
+    """Add a narrow band of exposed fibres only where the cutting plane met a leaf."""
+    points, polygons, tint = clip_blades(vertices, faces, colors, height)
+    edge = height - .0009
+    sections, inserted = [], {}
+
+    def crossing(a, b):
+        key = tuple(sorted((a, b)))
+        if key not in inserted:
+            p, q = np.asarray(points[a]), np.asarray(points[b])
+            f = (edge - p[2]) / (q[2] - p[2])
+            inserted[key] = len(points)
+            points.append(tuple(p + f * (q - p)))
+            tint.append(tuple(np.asarray(tint[a]) * (1 - f) + np.asarray(tint[b]) * f))
+        return inserted[key]
+
+    for poly in polygons:
+        if max(points[i][2] for i in poly) < height or min(points[i][2] for i in poly) >= edge:
+            sections.append(poly)
+            continue
+        lower, upper = [], []
+        a = poly[-1]
+        for b in poly:
+            if (points[a][2] < edge) != (points[b][2] < edge):
+                index = crossing(a, b)
+                lower.append(index)
+                upper.append(index)
+            (lower if points[b][2] < edge else upper).append(b)
+            a = b
+        sections.extend((tuple(lower), tuple(upper)))
+    for i, p in enumerate(points):
+        if p[2] == height:
+            tint[i] = (.40, .48, .137, 1.)
+    return points, sections, tint
+
+
+def _leaf_material(bpy, name, tip_tint, morning=False):
     mat = bpy.data.materials.new(name)
     mat.diffuse_color = (*tip_tint, 1.)
     mat.use_nodes = True
@@ -162,19 +225,34 @@ def _leaf_material(bpy, name, tip_tint):
     links.new(color.outputs["Color"], transmission.inputs["Color"])
     mix = nodes.new("ShaderNodeMixShader")
     mix.inputs[0].default_value = .29
+    if morning:
+        bsdf.inputs["Roughness"].default_value = .34
+        bsdf.inputs["Specular IOR Level"].default_value = .32
+        mix.inputs[0].default_value = .39
+        # More yellow-green survives transmission through the thin lamina.
+        pigment = nodes.new("ShaderNodeVectorMath")
+        pigment.operation = "MULTIPLY"
+        pigment.inputs[1].default_value = (1.55, 1.36, .9)
+        links.new(color.outputs["Color"], pigment.inputs[0])
+        links.new(pigment.outputs[0], transmission.inputs["Color"])
     links.new(bsdf.outputs["BSDF"], mix.inputs[1])
     links.new(transmission.outputs["BSDF"], mix.inputs[2])
     links.new(mix.outputs[0], nodes.get("Material Output").inputs["Surface"])
     return mat
 
 
-def _prototype(bpy, scene, variant, seed, cutoff=None):
+def _prototype(bpy, scene, variant, seed, cutoff=None, *, morning=False):
     rng = np.random.default_rng([seed, 41, variant])
     vertices, faces, colors = [], [], []
     palette = [
         (.144, .224, .043), (.103, .190, .039), (.184, .269, .049),
         (.080, .153, .031), (.205, .286, .065), (.117, .197, .036),
     ]
+    if morning:
+        palette = [
+            (.101, .263, .038), (.054, .187, .037), (.158, .313, .039),
+            (.033, .131, .031), (.216, .336, .062), (.078, .214, .029),
+        ]
     tip = np.array(palette[variant % len(palette)])
     num_leaves = 8 if variant < 6 else 4
     for i in range(num_leaves):
@@ -192,14 +270,21 @@ def _prototype(bpy, scene, variant, seed, cutoff=None):
         start = len(vertices)
         profile = [0., .18, .35, .54, .71, .87, 1.] if variant < 6 else [0., .27, .54, .79, 1.]
         skew = rng.uniform(-.28, .28)
+        twist = 1.02 * np.sin(3.68 * i + 1.77 * variant)
         for j, f in enumerate(profile):
             center = root + along * curl * f ** 1.9 + across * curl * skew * f ** 2
             half = width * max(.02, (1 - f ** 1.7) * (.68 + .32 * np.sin(np.pi * f)))
             leaf_tint = tip * (.46 + .68 * f)
+            width_axis = across
+            if morning:
+                # A slow roll around the midrib breaks up planar highlights.
+                turn = twist * (f - .21)
+                width_axis = across * np.cos(turn) + along * np.sin(turn)
+                leaf_tint = lamina_tint(tip, f, f * height, twist)
             if variant in (2, 4) and i == 2 and f >= .87:
                 leaf_tint = np.array([.29, .225, .06])
             for side in (-1, 0, 1):
-                xy = center + side * half * across
+                xy = center + side * half * width_axis
                 vertices.append((*xy, f * height - abs(side) * half * .32))
                 colors.append((*np.clip(leaf_tint * (1.12 if side == 0 else 1.), 0, 1), 1))
             if j:
@@ -208,7 +293,8 @@ def _prototype(bpy, scene, variant, seed, cutoff=None):
                     faces.append((k - 3, k - 2, k + 1, k))
     name = f"Leaf tuft {variant}"
     if cutoff is not None:
-        vertices, faces, colors = clip_blades(vertices, faces, colors, cutoff)
+        clip = fresh_cut if morning else clip_blades
+        vertices, faces, colors = clip(vertices, faces, colors, cutoff)
         name += f" clipped at {cutoff:.3f} m"
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
@@ -217,7 +303,7 @@ def _prototype(bpy, scene, variant, seed, cutoff=None):
         polygon.use_smooth = True
     rgba = mesh.color_attributes.new(name="LeafTint", type="FLOAT_COLOR", domain="POINT")
     rgba.data.foreach_set("color", np.asarray(colors, dtype="f").ravel())
-    mesh.materials.append(_leaf_material(bpy, f"Grass leaf {variant}", tip))
+    mesh.materials.append(_leaf_material(bpy, f"Grass leaf {variant}", tip, morning))
     obj = bpy.data.objects.new(mesh.name, mesh)
     scene.collection.objects.link(obj)
     obj.hide_render = True
@@ -262,7 +348,7 @@ def _instance_nodes(bpy, obj, prototypes):
     modifier.node_group = tree
 
 
-def make_grass(scene, bundle, *, actor_motions=None):
+def make_grass(scene, bundle, *, actor_motions=None, morning=False):
     import bpy
 
     roots, state = bundle.roots, bundle.cut_state
@@ -287,14 +373,14 @@ def make_grass(scene, bundle, *, actor_motions=None):
     obj = bpy.data.objects.new("Grass from the work-state cache", mesh)
     scene.collection.objects.link(obj)
     seed = bundle.resolved_config.seed
-    prototypes = [_prototype(bpy, scene, i, seed) for i in range(10)]
+    prototypes = [_prototype(bpy, scene, i, seed, morning=morning) for i in range(10)]
     cut_variants = np.full(len(xyz), -1, dtype="i")
     ids = np.flatnonzero(near & np.isfinite(state.root_first_cut_s) & (roots.h0_m > state.cut_height_m))
     # Quantize the clip plane in prototype space, keeping root scale unchanged.
     bins = np.floor(state.cut_height_m / (10 * roots.h0_m[ids] * CUT_BIN_M)).astype("i")
     groups, group_indices = np.unique(np.c_[variant[ids], bins], axis=0, return_inverse=True)
     for shape, bin_index in groups:
-        prototypes.append(_prototype(bpy, scene, int(shape), seed, bin_index * CUT_BIN_M))
+        prototypes.append(_prototype(bpy, scene, int(shape), seed, bin_index * CUT_BIN_M, morning=morning))
     cut_variants[ids] = group_indices + 10
     _instance_nodes(bpy, obj, prototypes)
     wheel_times = np.r_[state.wheel_contact_time_s[:, 0], state.wheel_contact_time_s[-1, 1]]
@@ -311,8 +397,13 @@ def make_grass(scene, bundle, *, actor_motions=None):
         actors = None if bundle.story is None or not len(bundle.story.tracks) else tuple(
             story_track(bundle, name) for name in ("dog", "hedgehog"))
         props = np.zeros(0) if actors is None else _prop_pressure(xyz[:, :2], bundle.resolved_config.scenario)
+    lay = None
+    if morning:
+        path = bundle.trajectory
+        lay = mown_lay(path.time_s, path.position_m, state.root_first_cut_s)
+        lay[cut_variants < 0] = 0.
     return GrassReplay(mesh, xyz[:, :2], roots.h0_m, state.root_first_cut_s, state.cut_height_m,
                        .68 + roots.width_m * 105 + .15 * roots.bend,
                        roots.azimuth_rad, roots.phase, wheel_times, wheel_points, state.wheel_width_m,
                        variant, cut_variants, tuple(prototypes), bundle.terrain, actors, props,
-                       bundle.resolved_config.scenario == "mowing-course")
+                       bundle.resolved_config.scenario == "mowing-course", lay)

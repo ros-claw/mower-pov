@@ -408,6 +408,7 @@
         }
       }
     },
+    "planner": { "const": "tangent-sweep-v1" },
     "camera_forward_m": {
       "type": "number",
       "minimum": 0,
@@ -415,6 +416,15 @@
     }
   },
   "allOf": [
+    {
+      "if": { "required": ["planner"] },
+      "then": {
+        "properties": {
+          "task": { "const": "ordered-yard" },
+          "robot": { "properties": { "blade_radius_m": { "const": 0.14 } } }
+        }
+      }
+    },
     {
       "if": { "properties": { "task": { "const": "ordered-yard" } } },
       "else": {

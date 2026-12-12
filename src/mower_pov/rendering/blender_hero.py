@@ -226,7 +226,7 @@ def _toy_obstacle(bpy, name, xy, grade, body, trim):
         rib.rotation_euler.z = yaw
 
 
-def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
+def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None, morning=False):
     from .blender_enclosed import make_angled_flower_beds, make_split_level_deck, make_stone_edging, make_toy_truck
     from .blender_hero_garden import make_garden_edges
 
@@ -234,13 +234,18 @@ def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
                      if region["kind"] == "grass" and region["id"] == "enclosed-lawn"), None)
     grade = float(bundle.terrain.height_m[0, 0])
     rng = np.random.default_rng([bundle.resolved_config.seed, 151])
-    turf = material(bpy, "Loam and basal turf", (.105, .160, .038), .91,
+    base_green = (.034, .083, .028) if morning else (.105, .160, .038)
+    turf = material(bpy, "Loam and basal turf", base_green, .91,
                     surface_noise=(96, .38, .006))
     leaves = [material(bpy, name, color, .64, translucency=.31) for name, color in (
         ("Sunlit garden leaves", (.238, .348, .058)),
         ("Olive garden leaves", (.133, .252, .047)),
         ("Shaded garden leaves", (.061, .157, .041)),
         ("Golden new leaves", (.274, .315, .069)))]
+    if morning:
+        leaves = [material(bpy, f"Garden green {i}", color, .51, translucency=.34)
+                  for i, color in enumerate(((.08, .196, .048), (.026, .102, .035),
+                                             (.052, .142, .045), (.176, .272, .050)))]
     assets, digest = assets_for_house()
     if expected_digest is not None and digest != expected_digest:
         raise ValueError("Hero texture catalog changed after render preflight")
@@ -290,7 +295,16 @@ def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
                 _toy_obstacle(bpy, name, xy, grade, blue, ochre)
             else:
                 wall = cedar if enclosed is not None and name == "brick-raised-planter-island" else brick
-                height = _planter(bpy, name, xy, grade, wall, stone, mulch)
+                if morning and enclosed is not None and name == "brick-raised-planter-island":
+                    from .blender_morning import cedar_planter
+
+                    height = cedar_planter(bpy, xy, grade, mulch)
+                    center = xy.mean(axis=0)
+                    bed_plants.append(((*center, grade + height + .081), (.118, .074, .103), 132, (.021, .049)))
+                    for i in range(9):
+                        bed_blooms.append(((*center, grade + height), rng.uniform(.16, .27), "cosmos"))
+                else:
+                    height = _planter(bpy, name, xy, grade, wall, stone, mulch)
                 plants, flowers = _planter_foliage(xy, grade + height)
                 bed_plants.extend(plants)
                 bed_blooms.extend(flowers)
@@ -312,13 +326,16 @@ def make_hero_yard(bpy, bundle, regions, ground, *, expected_digest=None):
         return _flat_surface(bpy, name, xy, height, mat)
 
     foliage = make_garden_edges(bpy, (low[0], high[0], low[1], high[1]), grade,
-                                rng, leaves, assets, ground, concrete, slab)
+                                rng, leaves, assets, ground, concrete, slab, morning=morning)
     if enclosed is not None:
         segmented = len(enclosed) > 4
         make_stone_edging(bpy, enclosed, grade, segmented=segmented)
-        make_split_level_deck(bpy, enclosed, grade)
+        make_split_level_deck(bpy, enclosed, grade, morning=morning)
         if segmented:
-            corner_flowers = make_angled_flower_beds(bpy, enclosed, grade, rng)
+            pockets = [] if morning else None
+            corner_flowers = make_angled_flower_beds(bpy, enclosed, grade, rng, groundcover=pockets)
+            if pockets:
+                foliage.append(_foliage(bpy, "Corner foliage", rng, pockets, leaves, .23))
             if corner_flowers is not None:
                 foliage.append(corner_flowers)
     if bed_plants:

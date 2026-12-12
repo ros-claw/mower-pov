@@ -4,6 +4,14 @@ A robotic mower simulation with persistent grass cutting, a fixed onboard camera
 
 [简体中文](README.zh-CN.md)
 
+## Morning Yard · U10
+
+![A dog crossing the mower's path and the final view of the yard](docs/morning-yard/yard.jpg)
+
+Follow a single mission from undocking to charging. The mower yields to a dog, defers a row occupied by a hedgehog, returns to the gap, trims the planter and finishes along the perimeter. Click a lawn cell in the offline viewer to find its first cut.
+
+On the same 14.592 m² target with a 28 cm cutter, the full simulated mission takes 349.23 seconds, down from 430.03. Coverage rises from 80.18% to 80.56%. Run `python scripts/produce_morning.py --output runs/u10 --scratch runs/work --stage simulate` for a CPU replay. [Reproduction, paired measurements and limits (Chinese)](docs/morning-yard/README.zh-CN.md)
+
 ## Watch the 104-second onboard film
 
 https://github.com/user-attachments/assets/939a06dc-019f-4a18-ab2f-4dfc0f027b0c

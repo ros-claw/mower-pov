@@ -125,6 +125,46 @@ def _moving_truck(bpy, terrain, track):
     return apply
 
 
+def collar_mesh():
+    """Closed woven strap in the skinned dog's neck rest frame, in metres."""
+    axis = np.array([.675, 0., .738])
+    down = np.array([axis[2], 0., -axis[0]])
+    center = np.array([.228, 0., .444])
+    points, faces = [], []
+    n = 64
+    for i in range(n):
+        theta = i * 2 * np.pi / n
+        for z, padding in ((-.013, 0.), (.013, 0.), (.013, .005), (-.013, .005)):
+            radial = (.081 + padding)*down*np.cos(theta)
+            radial[1] = (.072 + padding)*np.sin(theta)
+            points.append(center + z*axis + radial)
+        for j in range(4):
+            a, b = 4*i, 4*((i+1) % n)
+            k = (j+1) % 4
+            faces.append((a+j, a+k, b+k, b+j))
+    return np.asarray(points), faces
+
+
+def _dress_dog(bpy, dog):
+    from .blender_dog_legacy import _bind
+    from .blender_scene import mesh_object, material
+
+    webbing = material(bpy, "Teal canvas", (.013, .24, .265), .74)
+    piping = material(bpy, "Pale teal piping", (.265, .67, .62), .61)
+    brass = material(bpy, "Brushed brass clasp", (.81, .43, .095), .35, .61)
+    points, faces = collar_mesh()
+    strap = mesh_object(bpy, "River • woven collar", points.tolist(), faces, webbing)
+    strap.data.materials.append(piping)
+    strap.data.materials.append(brass)
+    for i, face in enumerate(strap.data.polygons):
+        face.use_smooth = i % 4 == 2
+        if i % 4 in (1, 3):
+            face.material_index = 1
+        if (i // 4) % 32 in (10, 11, 12):
+            face.material_index = 2
+    _bind(strap, dog.rig, {"neck": np.ones(len(points))})
+
+
 def make_hero_life(bpy, bundle, actors):
     terrain = bundle.terrain
     seed = bundle.resolved_config.seed
@@ -143,6 +183,8 @@ def make_hero_life(bpy, bundle, actors):
         if actor["kind"] == "dog":
             if closeout:
                 dog, motion = build_dog_replay(bpy, support, track, seed, attention_track=bundle.trajectory)
+                if description.get("art_direction") == "morning-yard":
+                    _dress_dog(bpy, dog)
                 replays.append(partial(apply_grounded_actor, dog, motion))
                 motions["dog"] = motion
             else:

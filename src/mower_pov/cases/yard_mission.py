@@ -81,6 +81,7 @@ def _measure_permanent_toy(spec, regions, sense, track, shape, replay, scan):
 def _route_intents(segments):
     reasons = (
         ("sweep-turn", "行尾调头"),
+        ("sweep-east-strip", "纵向修剪窄草带"),
         ("sweep-transfer", "连接下一草行"),
         ("animal-", "避让后换行"),
         ("precision-recovery-", "回访漏割草带"),
@@ -106,9 +107,14 @@ def run_yard_mission(spec, regions, grid):
     ordered = spec.task == "ordered-yard"
     plan_sweep = plan_structured_sweep
     if ordered:
+        from .ordered_finish import plan_ordered_finish
         from .ordered_mowing import plan_ordered_mowing
 
-        plan_sweep = plan_ordered_mowing
+        plan_sweep, plan_finish = plan_ordered_mowing, plan_ordered_finish
+        if spec.planner == "tangent-sweep-v1":
+            from .tangent_sweep import plan_tangent_finish, plan_tangent_sweep
+
+            plan_sweep, plan_finish = plan_tangent_sweep, plan_tangent_finish
     known_static = static_inputs(spec)
     initial, _ = plan_sweep(known_static)
     initial_motion = primitive_trace(regions.initial_pose, initial, spec.robot)
@@ -145,8 +151,6 @@ def run_yard_mission(spec, regions, grid):
     frozen = swept_target_mask(main.motion, grid, radius)
     deferred = swept_target_mask(primary, grid, radius) & ~frozen
     if ordered:
-        from .ordered_finish import plan_ordered_finish
-
         finish_spec, finish_pose, finish_grid, finish_cut = known, end, grid, frozen
         if to_local is not None:
             local = replace(known_static, transform=(0., 0., 0.))
@@ -154,7 +158,7 @@ def run_yard_mission(spec, regions, grid):
             finish_pose = _pose(map_motion(primary, to_local))
             finish_grid = build_target_grid(resolve_regions(local), grid.resolution_m)
             finish_cut = swept_target_mask(map_motion(main.motion, to_local), finish_grid, radius)
-        repairs, planter, inner, outer, docking = plan_ordered_finish(
+        repairs, planter, inner, outer, docking = plan_finish(
             finish_spec, finish_pose, finish_grid, finish_cut,
         )
     else:
@@ -233,6 +237,11 @@ def run_yard_mission(spec, regions, grid):
         "prefix_identical":_prefix_identical(discovery,replay,scan/WORLD_HZ)
                            and _prefix_identical(main,replay,first_phase_end),
     }
+    if spec.planner == "tangent-sweep-v1":
+        from .tangent_sweep import assess_inner_lap
+
+        stats["planner"] = spec.planner
+        stats["inner_lap_assessment"] = assess_inner_lap(known, grid, final)
     if ordered:
         stats["route_intents"] = _route_intents(motion.segments)
     legs = (*primary_legs,*suffix)

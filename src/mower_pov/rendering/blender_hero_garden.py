@@ -7,7 +7,7 @@ from .blender_scene import _animated_mesh, _flowers, _foliage, box, material, me
 
 
 
-def _garden_house(bpy, assets, house_x, grade):
+def _garden_house(bpy, assets, house_x, grade, *, morning=False):
     """The cottage sits to the east. Its porch faces the working lawn."""
     from .blender_life import _empty
 
@@ -31,10 +31,14 @@ def _garden_house(bpy, assets, house_x, grade):
     footing = part("Brick cottage foundation", (0., .07, .18), (4.9, .28, .37), stone, .011)
     _map_box(footing, (0, 2), assets["red_brick"]["tile_m"])
     for z in np.arange(.415, 2.43, .15):
-        part("Overlapping painted clapboard", (0., .067, z), (4.88, .13, .162), siding)
-    part("Porch fascia", (0., -.18, 2.48), (5.24, .25, .13), trim, .012)
-    eave = part("Broad sloped eave above terrace", (0., .24, 2.63), (5.31, 1.15, .12), roof, .019)
-    eave.rotation_euler.x = .28
+        board = part("Overlapping painted clapboard", (0., .067, z), (4.88, .13, .162), siding)
+        if morning:
+            board.rotation_euler.x = -.093
+            board.location.y -= .015
+    if not morning:
+        part("Porch fascia", (0., -.18, 2.48), (5.24, .25, .13), trim, .012)
+        eave = part("Broad sloped eave above terrace", (0., .24, 2.63), (5.31, 1.15, .12), roof, .019)
+        eave.rotation_euler.x = .28
     part("French-door opening", (.31, -.015, 1.16), (1.65, .043, 2.10), trim, .015)
     for x in (-.075, .695):
         part("Painted French door stile and lower panel", (x, -.048, 1.145),
@@ -54,6 +58,11 @@ def _garden_house(bpy, assets, house_x, grade):
         part("Stone sill", (x, -.091, 1.143), (.88, .19, .10), trim, .009)
     for x in (-2.38, 2.38):
         part("Cottage corner board", (x, -.012, 1.38), (.113, .081, 2.23), trim, .005)
+
+    if morning:
+        from .blender_morning import cottage
+
+        return cottage(bpy, root, siding, trim, roof, glass)
 
 
 def _pot(bpy, rng, name, xy, grade, size, mat, dirt, shrub, flowers):
@@ -302,13 +311,13 @@ def _orchard(bpy, rng, trees, grade):
     return replay
 
 
-def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, slab):
+def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, slab, *, morning=False):
     """Place all foliage and scenery beyond the bounding box of modeled surfaces."""
     min_x, max_x, min_y, max_y = bounds
     x0, x1, y0, y1 = min_x - 16., max_x + 16., min_y - 16., max_y + 16.
     slab("Continuing garden ground", ((x0, y0), (x1, y0), (x1, y1), (x0, y1)),
          grade - .004, ground)
-    _garden_house(bpy, assets, max_x + 2.61, grade)
+    window_boxes = _garden_house(bpy, assets, max_x + 2.61, grade, morning=morning)
 
     wood = [material(bpy, name, color, .75, surface_noise=(16, .29, .005),
                      grain=(1.2, 1.2, .13)) for name, color in (
@@ -379,6 +388,8 @@ def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, s
     trees = [(min_x - 1.72, min_y - 1.63, 1.05), (max_x + .76, min_y - 1.79, .80),
              (max_x + 1.57, max_y + 2.03, .96), (min_x - .35, max_y + 2.40, 1.21),
              (min_x - 1.95, max_y + .19, .80)]
+    if morning:
+        trees.append((min_x + 3.04, min_y - 2.77, 1.10))
     orchard = _orchard(bpy, np.random.default_rng(rng.integers(2**63)), trees, grade)
 
     # Dense leaves and a shaded interior hide the ground line between trees.
@@ -395,7 +406,36 @@ def make_garden_edges(bpy, bounds, grade, rng, leaves, assets, ground, paving, s
             extent = np.asarray((rng.uniform(.64, .86), rng.uniform(.64, .87), h * .91))
             hedge_leaves.append((center, extent, 490, (.043, .120)))
             shade.append((center - [0., 0., .07], extent * [.74, .74, .64]))
+    if morning:
+        # Close the sight lines on either side of the house with a second, distant garden.
+        for y in np.arange(min_y - 3.9, max_y + 3.9, .92):
+            h = rng.uniform(1.34, 2.02)
+            center = np.array((max_x + 4.24 + rng.uniform(-.31, .42), y, grade + .53 * h))
+            extent = np.array((.76, .95, .65 * h))
+            shade.append((center, extent * [.74, .86, .76]))
+            hedge_leaves.append((center, extent, 470, (.048, .13)))
     _dense_hedges(bpy, rng, shade)
+
+    if window_boxes:
+        # Red-orange heads punctuate the lower drifts of blue and white flowers.
+        for i, (point, height, species) in enumerate(blossoms.copy()):
+            if i % 43 < 12 and i % 2:
+                blossoms.append((point, min(.76, height + .153), "cosmos"))
+        for point in window_boxes:
+            shrubs.append((np.asarray(point) + [0, 0, .06], (.11, .134, .086), 40, (.024, .069)))
+            for _ in range(3):
+                blossoms.append((point, rng.uniform(.135, .251), "cosmos"))
+
+    if morning:
+        # Leave an open strip of bark at either end of the animals' route.
+        # Allow for the full radius of a leaf cluster or a curved flowering stem.
+        def clear_of_paths(point, radius):
+            x, y, _ = point
+            return not ((y > max_y and .29 - radius < x < 1. + radius)
+                        or (y < min_y and -.70 - radius < x < .60 + radius))
+
+        shrubs = [plant for plant in shrubs if clear_of_paths(plant[0], .45)]
+        blossoms = [stem for stem in blossoms if clear_of_paths(stem[0], .26)]
 
     return [_foliage(bpy, "Perennial leaves around the garden edge", rng, shrubs, leaves, .28),
             _flowers(bpy, rng, blossoms),

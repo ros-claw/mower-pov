@@ -4,6 +4,14 @@
 
 [English](README.md)
 
+## 晨光里的后院 · U10
+
+![小狗横穿时的机载视野与回桩后的全景](docs/morning-yard/yard.jpg)
+
+一座庭院，一次原速出桩到回桩。小狗横穿时停稳，刺猬停留时先去割另一行，随后回访，绕花坛修边，沿外围收口。回放页可以点选草坪，查看该位置首次割短的画面。
+
+同一块 14.592 ㎡ 草坪、28 cm 切宽下，U09 与 U10 的全程仿真分别为 430.03 秒和 349.23 秒。覆盖率从 80.18% 提至 80.56%。[重现 U10、查看同条件对照和适用范围](docs/morning-yard/README.zh-CN.md)
+
 ## 观看 104 秒机载成片
 
 https://github.com/user-attachments/assets/939a06dc-019f-4a18-ab2f-4dfc0f027b0c

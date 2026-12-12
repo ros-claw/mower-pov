@@ -50,7 +50,7 @@ def _lay_limestone(bpy, inner, outer, grade):
         mesh_object(bpy, name, [(*point, grade + .0035) for point in points], faces, stone)
 
 
-def make_angled_flower_beds(bpy, lawn, grade, rng):
+def make_angled_flower_beds(bpy, lawn, grade, rng, *, groundcover=None):
     """Mark the oblique sides with planted pockets on the paving side."""
     coping = material(bpy, "Pale weathered sandstone", (.49, .356, .209), .84,
                       surface_noise=(76, .34, .006))
@@ -79,6 +79,13 @@ def make_angled_flower_beds(bpy, lawn, grade, rng):
         mesh_object(bpy, f"Diagonal flower bed {i + 1} mulch",
                     [(*xy, grade + .091) for xy in center + .84 * ring],
                     [tuple(range(count))], mulch)
+        if groundcover is not None:
+            for offset in (-.54, 0., .54):
+                base = center + tangent * offset * half_length
+                groundcover.append(((*base, grade + .184), (.145, .142, .117), 145, (.024, .066)))
+            for _ in range(14):
+                base = center + tangent * rng.uniform(-.59, .59) * half_length + outside * rng.uniform(-.078, .078)
+                roots.append(((*base, grade + .092), rng.uniform(.22, .413), "cosmos"))
         for j in range(13):
             root = center + tangent * rng.uniform(-.60, .60) * half_length + outside * rng.uniform(-.10, .10)
             species = "daisy" if (i + j//3) % 3 else "salvia"
@@ -127,7 +134,7 @@ def make_toy_truck(bpy, footprint, grade, body, trim, parent=None):
             tube(bpy, "Toy dump truck amber hub", end, hub, radius * .55, radius * .55, trim, 14, **attachment)
 
 
-def make_split_level_deck(bpy, lawn, grade):
+def make_split_level_deck(bpy, lawn, grade, *, morning=False):
     """Frame the east headland with a timber terrace outside the lawn."""
     max_x = lawn[:, 0].max()
     front, back = max_x + .76, max_x + 2.79
@@ -138,10 +145,27 @@ def make_split_level_deck(bpy, lawn, grade):
         ("Weather exposed deck board", (.232, .145, .082)),
         ("Dark end-grain deck timber", (.157, .090, .046)),
     )]
+    fascia, tread = cedar[2], cedar[1]
+    if morning:
+        from .blender_morning import timber
+
+        fascia = timber(bpy, "Ebonised cedar fascia", (.164, .069, .034), 1)
+        tread = timber(bpy, "Hand-planed step", (.292, .136, .051), 1)
+        center = (left + right) / 2
+        mat = material(bpy, "Braided coir", (.125, .059, .028), .88,
+                       surface_noise=(215, .62, .004), grain=(1.9, .8, 1.))
+        border = material(bpy, "Marine blue woven trim", (.018, .052, .058), .92)
+        box(bpy, "Coir doormat", (back - .404, center, grade + .207), (.54, 1.04, .013), mat, .006)
+        for sign in (-1, 1):
+            for margin in (.42, .459):
+                box(bpy, "Woven doormat stripe", (back - .404, center + sign * margin, grade + .2138),
+                    (.533, .021, .001), border)
+        box(bpy, "Overhanging stair tread", (front - .137, center, grade + .089),
+            (.312, .994, .024), tread, .005)
     box(bpy, "Cedar patio front fascia", (front + .027, (left + right) / 2, grade + .098),
-        (.055, right - left, .185), cedar[2], .005)
+        (.055, right - left, .185), fascia, .005)
     box(bpy, "Wide timber entrance step", (front - .125, (left + right) / 2, grade + .041),
-        (.30, .97, .081), cedar[1], .007)
+        (.30, .97, .081), tread, .007)
     for i, y in enumerate(np.arange(left + .063, right - .02, .130)):
         box(bpy, "Cedar patio floor board", ((front + back) / 2, y, grade + .184),
             (back - front, .124, .033), cedar[(i % 5) // 3], .003)

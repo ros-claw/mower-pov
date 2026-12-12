@@ -238,6 +238,7 @@ def _flowers(bpy, rng, roots):
     amber = material(bpy, "Warm pollen", (.68, .307, .033), .69)
     violet = material(bpy, "Violet blue salvia", (.219, .098, .415), .60, translucency=.16)
     mauve = material(bpy, "Lavender salvia tips", (.435, .224, .535), .60, translucency=.16)
+    materials = [stem, ivory, amber, violet, mauve]
     vertices, faces, variants, flex = [], [], [], []
 
     def add(verts, polygons, material_index, strength):
@@ -268,7 +269,30 @@ def _flowers(bpy, rng, roots):
                 ((0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)), 0,
                 stem_flex[k] + height * np.array([0., .02, .09, .02, .03]))
         tip = stalk[-1]
-        if flower == "daisy":
+        if flower == "cosmos":
+            if len(materials) == 5:
+                materials.extend([
+                    material(bpy, "Coral cosmos", (.70, .067, .041), .59, translucency=.29),
+                    material(bpy, "Apricot cosmos", (.87, .282, .067), .54, translucency=.26),
+                ])
+            radius = rng.uniform(.034, .054)
+            yaw = rng.uniform(0., 2 * np.pi)
+            axis_a = np.array([np.cos(yaw), np.sin(yaw), 0.])
+            tilt = rng.uniform(.46, 1.1)
+            axis_b = np.array([-np.sin(yaw) * np.cos(tilt), np.cos(yaw) * np.cos(tilt), np.sin(tilt)])
+            normal = np.cross(axis_a, axis_b)
+            shade = int(rng.integers(5, 7))
+            for theta in np.arange(8) * np.pi / 4.:
+                a = radius * (np.cos(theta) * axis_a + np.sin(theta) * axis_b)
+                b = radius * (-np.sin(theta) * axis_a + np.cos(theta) * axis_b)
+                lift = normal * radius * rng.uniform(.09, .29)
+                add((tip + .10*a, tip + .62*a - .24*b, tip + .92*a - .253*b + lift,
+                     tip + a + .83*lift, tip + .94*a + .25*b + lift,
+                     tip + .62*a + .24*b, tip + .66*a - .17*lift),
+                    [(j, (j+1) % 6, 6) for j in range(6)], shade, .99 * height)
+                add((tip + .21*a - .11*b, tip + .21*a + .11*b, tip + .007 * normal),
+                    ((0, 1, 2),), 2, .99 * height)
+        elif flower == "daisy":
             radius = rng.uniform(.026, .044)
             # The angled disk and thin translucent petals catch the low sun.
             yaw = rng.uniform(0., np.pi * 2)
@@ -292,7 +316,7 @@ def _flowers(bpy, rng, roots):
                     add((pos, pos + .61 * a + b, pos + a + [0., 0., .007],
                          pos + .69 * a - b), ((0, 1, 2, 3),), 3 + (level > 2), .99 * height)
     return _animated_mesh(bpy, "Daisies and salvia in the breeze", vertices, faces, variants,
-                          [stem, ivory, amber, violet, mauve], flex)
+                          materials, flex)
 
 
 def _garden(bpy, bundle, *, open_north):
@@ -398,7 +422,15 @@ def _garden(bpy, bundle, *, open_north):
     return motion
 
 
-def _light(bpy, scene, *, mowing_course=False, hero=False):
+MORNING_RAYS = (.45, .86, -.62)
+
+
+def morning_yard(manifest):
+    product = manifest["identity"].get("hero_product") or {}
+    return product.get("art_direction") == "morning-yard"
+
+
+def _light(bpy, scene, *, mowing_course=False, hero=False, morning=False):
     from mathutils import Vector
 
     world = bpy.data.worlds.new("Outdoor skylight")
@@ -409,10 +441,14 @@ def _light(bpy, scene, *, mowing_course=False, hero=False):
     sky.sun_disc = False
     sun_direction = ((.36, .43, -.84) if hero else
                      (.62, -.35, -.69) if mowing_course else (.34, -.67, -.69))
+    if morning:
+        sun_direction = MORNING_RAYS
     sky.sun_elevation = np.arctan2(-sun_direction[2], np.hypot(*sun_direction[:2])) if mowing_course or hero else .55
     sky.sun_rotation = np.arctan2(-sun_direction[1], -sun_direction[0]) if mowing_course or hero else 2.50
     background = nodes.get("Background")
     background.inputs["Strength"].default_value = .33 if hero else .30 if mowing_course else .22
+    if morning:
+        background.inputs["Strength"].default_value = .238
     links.new(sky.outputs["Color"], background.inputs["Color"])
     if hero:
         # A clear blue backdrop retains the color that the physical sky loses at the horizon.
@@ -424,6 +460,10 @@ def _light(bpy, scene, *, mowing_course=False, hero=False):
         tones.color_ramp.elements[0].color = (.66, .77, .90, 1.)
         tones.color_ramp.elements[1].position = .49
         tones.color_ramp.elements[1].color = (.135, .39, .86, 1.)
+        if morning:
+            tones.color_ramp.elements[0].color = (1.55, 1.14, .80, 1.)
+            tones.color_ramp.elements[1].color = (.115, .40, .94, 1.)
+            tones.color_ramp.elements.new(.25).color = (.54, .79, 1.11, 1.)
         height = nodes.new("ShaderNodeMath")
         height.operation = "ABSOLUTE"
         links.new(axis.outputs["Z"], height.inputs[0])
@@ -446,6 +486,11 @@ def _light(bpy, scene, *, mowing_course=False, hero=False):
         sun_data.energy = 3.6
         sun_data.angle = np.deg2rad(3.8)
         sun_data.color = (1., .926, .805)
+    if morning:
+        sun_data.name = "Sun through the south orchard"
+        sun_data.energy = 7.6
+        sun_data.angle = np.deg2rad(1.15)
+        sun_data.color = (1., .763, .499)
     sun = bpy.data.objects.new(sun_data.name, sun_data)
     sun.rotation_euler = Vector(sun_direction).to_track_quat("-Z", "Y").to_euler()
     scene.collection.objects.link(sun)
@@ -520,7 +565,9 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
     scene.view_layers[0].cycles.denoising_store_passes = True
     scene.view_settings.view_transform = "AgX"
     scene.view_settings.exposure = .14
-    _light(bpy, scene, mowing_course=cfg.scenario == "mowing-course", hero=hero_regions is not None)
+    morning = morning_yard(bundle.manifest)
+    _light(bpy, scene, mowing_course=cfg.scenario == "mowing-course",
+           hero=hero_regions is not None, morning=morning)
     if hero_regions is not None:
         scene.view_settings.look = "AgX - Medium High Contrast"
         scene.view_settings.exposure = .25
@@ -534,7 +581,14 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
         from .blender_hero import make_hero_yard
         from .blender_hero_life import make_hero_life
 
-        foliage = make_hero_yard(bpy, bundle, hero_regions, soil, expected_digest=asset_digest)
+        foliage = make_hero_yard(bpy, bundle, hero_regions, soil, expected_digest=asset_digest,
+                                morning=morning)
+        if morning:
+            # Match Blender's point precision for the extra trees and flower beds,
+            # so the wind pass doesn't expand every vertex to double precision.
+            for plant in foliage:
+                plant.reference = plant.reference.astype("f")
+                plant.flexibility = plant.flexibility.astype("f")
         actors = bundle.manifest["identity"].get("hero_actors", ())
         yard_life = make_hero_life(bpy, bundle, actors) if actors else None
     elif cfg.scenario == "static-case":
@@ -570,7 +624,7 @@ def build_scene(run_dir: str, preset: str, *, yard="legacy", asset_digest=None) 
         camera.data.dof.use_dof = True
         camera.data.dof.focus_distance = .85
         camera.data.dof.aperture_fstop = 9.5
-    grass = make_grass(scene, bundle, actor_motions=getattr(yard_life, "motions", None))
+    grass = make_grass(scene, bundle, morning=morning, actor_motions=getattr(yard_life, "motions", None))
     replay = SceneReplay(bundle, scene, camera, chassis, grass, foliage, yard_life, product)
     replay.apply(0)
     return replay

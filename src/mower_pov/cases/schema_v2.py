@@ -112,6 +112,7 @@ def parse_hero_spec(data) -> HeroSpec:
         clear_confirm_s=float(constraints.get("clear_confirm_s", 1.)),
         rotor_stop_fraction=float(constraints.get("rotor_stop_fraction", .001)),
         rotor_stop_hold_s=float(constraints.get("rotor_stop_hold_s", .25)),
+        planner=data.get("planner"),
         expected_outcome=data["expected"].get("outcome"),
         camera_forward_m=float(data.get("camera_forward_m", .18)),
     )
