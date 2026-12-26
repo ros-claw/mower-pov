@@ -4,6 +4,10 @@ A robotic mower simulation with persistent grass cutting, a fixed onboard camera
 
 [简体中文](README.zh-CN.md)
 
+[Project closeout and test results (中文)](docs/CLOSEOUT.zh-CN.md) · [U10 scenario](scenarios/suites/morning-yard.json)
+
+U10 ships as source, a preview image and reproduction instructions. The public film below shows the earlier five-pass experiment.
+
 ## Morning Yard · U10
 
 ![A dog crossing the mower's path and the final view of the yard](docs/morning-yard/yard.jpg)

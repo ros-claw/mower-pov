@@ -4,6 +4,10 @@
 
 [English](README.md)
 
+[结题报告与复测结果](docs/CLOSEOUT.zh-CN.md) · [U10 场景配置](scenarios/suites/morning-yard.json)
+
+U10 提供源码、预览图与复现步骤。下方公开的 104 秒影片记录的是一期五行作业。
+
 ## 晨光里的后院 · U10
 
 ![小狗横穿时的机载视野与回桩后的全景](docs/morning-yard/yard.jpg)
