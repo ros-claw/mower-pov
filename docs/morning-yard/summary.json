@@ -1,0 +1,18 @@
+{
+  "incomplete": [],
+  "policy_id": "challenge-v2",
+  "request_id": "017a278c4b789cec4e2f9ff55dd0dfe5b532cf8ece9e464e63ae3430ff2d1573",
+  "rows": [
+    {
+      "case_digest": "a098fc84c6439895080f665da79c8a48fd5a5265a5ea6aba7839ee0a10853860",
+      "directory": "episodes/U10-morning-yard",
+      "first_violation_s": null,
+      "id": "U10-morning-yard",
+      "outcome": "COMPLETED",
+      "passed": true,
+      "state_id": "71aa4c1b88b104803b618a6d3243dc9351a32dc5dcfe0166f5a3b4f071da33dd",
+      "target_fraction_cut": 0.8056469298245614
+    }
+  ],
+  "suite_id": "morning-yard"
+}

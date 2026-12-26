@@ -1,0 +1,148 @@
+{
+  "blade_radius_m": 0.14,
+  "case_id": "U10-morning-yard",
+  "coverage_fraction": 0.8056469298245614,
+  "geometric_coverage_ceiling": 0.8824904057017544,
+  "longest_planned_blade_off_lines": [
+    {
+      "amount": 2.358791548868356,
+      "blade_command": false,
+      "kind": "line",
+      "label": "sweep-transfer",
+      "radius_m": 0.0,
+      "speed_limit": 0.3
+    },
+    {
+      "amount": 1.2460522071936266,
+      "blade_command": false,
+      "kind": "line",
+      "label": "precision-outer-entry-transit",
+      "radius_m": 0.0,
+      "speed_limit": 0.3
+    },
+    {
+      "amount": 0.8554057535751285,
+      "blade_command": false,
+      "kind": "line",
+      "label": "sweep-transfer",
+      "radius_m": 0.0,
+      "speed_limit": 0.3
+    },
+    {
+      "amount": 0.6341034456537091,
+      "blade_command": false,
+      "kind": "line",
+      "label": "precision-recovery-crossing",
+      "radius_m": 0.0,
+      "speed_limit": 0.3
+    },
+    {
+      "amount": 0.5060000000000002,
+      "blade_command": false,
+      "kind": "line",
+      "label": "cut-entry",
+      "radius_m": 0.0,
+      "speed_limit": 0.23
+    },
+    {
+      "amount": 0.41999999999999993,
+      "blade_command": false,
+      "kind": "line",
+      "label": "dock-forward",
+      "radius_m": 0.0,
+      "speed_limit": 0.085
+    },
+    {
+      "amount": 0.22213903291988535,
+      "blade_command": false,
+      "kind": "line",
+      "label": "dock-approach",
+      "radius_m": 0.0,
+      "speed_limit": 0.23
+    }
+  ],
+  "phases": {
+    "dock-entry": {
+      "blade_off_travel_m": 0.9060000000000001,
+      "elapsed_s": 13.683333333333334,
+      "in_place_turn_deg": 180.0,
+      "in_place_turn_s": 4.6,
+      "start_s": 0.0,
+      "still_s": 2.5375,
+      "stop_s": 13.683333333333334,
+      "travel_m": 0.9060000000000001
+    },
+    "edge-approach": {
+      "blade_off_travel_m": 3.540389603187549,
+      "elapsed_s": 18.05833333333331,
+      "in_place_turn_deg": 0.0,
+      "in_place_turn_s": 0.0,
+      "start_s": 224.95416666666668,
+      "still_s": 1.3874999999999602,
+      "stop_s": 243.0125,
+      "travel_m": 3.540389603187549
+    },
+    "main-rows": {
+      "blade_off_travel_m": 4.517121882384952,
+      "elapsed_s": 168.50416666666666,
+      "in_place_turn_deg": 209.3539404886986,
+      "in_place_turn_s": 5.916666666666671,
+      "start_s": 13.683333333333334,
+      "still_s": 12.366666666666694,
+      "stop_s": 182.1875,
+      "travel_m": 32.814001294434384
+    },
+    "outer-lap": {
+      "blade_off_travel_m": 0.0,
+      "elapsed_s": 76.02083333333337,
+      "in_place_turn_deg": 0.0,
+      "in_place_turn_s": 0.0,
+      "start_s": 243.0125,
+      "still_s": 0.06249999999997158,
+      "stop_s": 319.03333333333336,
+      "travel_m": 13.50922547237965
+    },
+    "planter": {
+      "blade_off_travel_m": 0.0,
+      "elapsed_s": 19.575000000000017,
+      "in_place_turn_deg": 0.0,
+      "in_place_turn_s": 0.0,
+      "start_s": 205.37916666666666,
+      "still_s": 0.008333333333325754,
+      "stop_s": 224.95416666666668,
+      "travel_m": 2.98566299498804
+    },
+    "recovery": {
+      "blade_off_travel_m": 1.0676430487111643,
+      "elapsed_s": 23.191666666666663,
+      "in_place_turn_deg": 0.0,
+      "in_place_turn_s": 0.0,
+      "start_s": 182.1875,
+      "still_s": 2.049999999999983,
+      "stop_s": 205.37916666666666,
+      "travel_m": 3.1467796514117485
+    },
+    "return-and-charge": {
+      "blade_off_travel_m": 2.464481726680148,
+      "elapsed_s": 30.19999999999999,
+      "in_place_turn_deg": 0.0,
+      "in_place_turn_s": 0.0,
+      "start_s": 319.03333333333336,
+      "still_s": 14.75,
+      "stop_s": 349.23333333333335,
+      "travel_m": 2.464481726680148
+    }
+  },
+  "state_id": "71aa4c1b88b104803b618a6d3243dc9351a32dc5dcfe0166f5a3b4f071da33dd",
+  "target_m2": 14.592,
+  "whole_mission": {
+    "blade_off_travel_m": 12.495636260963813,
+    "elapsed_s": 349.23333333333335,
+    "in_place_turn_deg": 389.3539404886986,
+    "in_place_turn_s": 10.516666666666671,
+    "start_s": 0.0,
+    "still_s": 33.16249999999994,
+    "stop_s": 349.23333333333335,
+    "travel_m": 59.36654074308147
+  }
+}
